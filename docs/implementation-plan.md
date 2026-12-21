@@ -10,7 +10,7 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 | 2 | Flutter parent + child apps and shared `fs_core` package: design system (blue header, rounded cards, bottom nav Device / Location / Family / My Account), auth with token refresh, family/children, QR + typed-code pairing with child consent and parent confirmation, device status, unlink from either side | 1 (apps) | **Done** |
 | 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | **Done** |
 | 4a | Heartbeat, battery/network telemetry, online/offline presence, child pause/resume, WebSocket `/ws` live updates, parent dashboard | 2 | **Done** |
-| 4b | Opt-in background status check-ins (WorkManager, visible notification), parent alerts via FCM push (off until a Firebase project is configured) | 2 | **Done** (APK build not yet verified, see below) |
+| 4b | Opt-in background status check-ins (WorkManager, visible notification), parent alerts via FCM push (off until a Firebase project is configured) | 2 | **Done** |
 | 5 | Kotlin `UsageStatsManager` module, daily usage upload, screen-time rules, downtime schedules | 3 | |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
 | 7 | Remote-session state machine + signalling, MediaProjection, WebRTC/TURN (behind capability flag) | 5 | |
@@ -105,9 +105,11 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - **Push is off unless configured**: the server sends nothing without `FCM_PROJECT_ID` + `FCM_CREDENTIALS_FILE`
   and says so (`GET /me/push` → `available: false`); the parent app built without `FIREBASE_*` dart-defines says
   "Alerts are not set up in this build" instead of offering a switch that does nothing.
-- **Not verified here**: Android APK builds (no Android SDK in this environment; CI is currently blocked by a
-  GitHub account billing issue) and real FCM delivery (no Firebase project). Unit/widget tests, backend ITs
-  with a fake FCM endpoint and the live-backend contract test pass.
+- **Verified**: debug APKs of both apps build (Android SDK 36, AGP from Flutter 3.50); unit/widget tests,
+  backend ITs with a fake FCM endpoint and the live-backend contract test pass. **Not verified**: behaviour on
+  a real phone (WorkManager timing, notifications) and real FCM delivery (no Firebase project yet).
+- `workmanager` 0.10 still applies the Kotlin Gradle plugin; Flutter warns that a future release will require
+  plugins to use built-in Kotlin. Watch for a workmanager update.
 
 ## Deviations / additions to the spec
 
