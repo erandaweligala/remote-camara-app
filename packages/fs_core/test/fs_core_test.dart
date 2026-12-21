@@ -1,0 +1,86 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fs_core/fs_core.dart';
+
+void main() {
+  group('pairingCodeFromScan', () {
+    test('extracts the code from our QR payload', () {
+      expect(pairingCodeFromScan('familysafety://pair?code=AB12-CD34-EF56'), 'AB12-CD34-EF56');
+    });
+    test('rejects unrelated QR codes', () {
+      expect(pairingCodeFromScan('https://example.com/?code=AB12'), isNull);
+      expect(pairingCodeFromScan('familysafety://pair'), isNull);
+      expect(pairingCodeFromScan('hello'), isNull);
+    });
+  });
+
+  group('Capability', () {
+    test('parses known values and skips unknown ones', () {
+      expect(Capability.listFromJson(['LOCATION', 'FUTURE_THING', 'DEVICE_STATUS']), [
+        Capability.location,
+        Capability.deviceStatus,
+      ]);
+    });
+  });
+
+  group('time helpers', () {
+    final now = DateTime.utc(2026, 1, 1, 12);
+    test('timeAgo', () {
+      expect(timeAgo(now.subtract(const Duration(seconds: 10)), now: now), 'just now');
+      expect(timeAgo(now.subtract(const Duration(minutes: 5)), now: now), '5 min ago');
+      expect(timeAgo(now.subtract(const Duration(hours: 3)), now: now), '3 h ago');
+      expect(timeAgo(now.subtract(const Duration(days: 1)), now: now), '1 day ago');
+    });
+    test('isStale treats missing timestamps as stale', () {
+      expect(isStale(null, now: now), isTrue);
+      expect(isStale(now.subtract(const Duration(minutes: 1)), now: now), isFalse);
+      expect(isStale(now.subtract(const Duration(minutes: 10)), now: now), isTrue);
+    });
+    test('countdown clamps at zero', () {
+      expect(countdown(const Duration(minutes: 4, seconds: 7)), '04:07');
+      expect(countdown(const Duration(seconds: -3)), '00:00');
+    });
+  });
+
+  group('ApiException.fromDio', () {
+    RequestOptions opts() => RequestOptions(path: '/x');
+
+    test('maps problem details including field errors', () {
+      final e = ApiException.fromDio(
+        DioException(
+          requestOptions: opts(),
+          response: Response(
+            requestOptions: opts(),
+            statusCode: 400,
+            data: {
+              'code': 'VALIDATION_FAILED',
+              'detail': 'Request validation failed',
+              'fields': {'email': 'must be a well-formed email address'},
+            },
+          ),
+        ),
+      );
+      expect(e.code, 'VALIDATION_FAILED');
+      expect(e.fieldErrors['email'], contains('email'));
+    });
+
+    test('maps connection failures to a network error', () {
+      final e = ApiException.fromDio(DioException(requestOptions: opts(), type: DioExceptionType.connectionError));
+      expect(e.isNetworkError, isTrue);
+    });
+  });
+
+  test('Device parses backend JSON', () {
+    final d = Device.fromJson({
+      'id': 'd1',
+      'familyId': 'f1',
+      'childProfileId': 'c1',
+      'platform': 'ANDROID',
+      'deviceName': 'Phone',
+      'status': 'PENDING_CONFIRMATION',
+      'lastSeenAt': '2026-12-21T10:00:00Z',
+    });
+    expect(d.status, DeviceStatus.pendingConfirmation);
+    expect(d.lastSeenAt, DateTime.utc(2026, 12, 21, 10));
+  });
+}

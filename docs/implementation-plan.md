@@ -7,8 +7,8 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 | # | Milestone | Spec phase | Status |
 |---|-----------|-----------|--------|
 | 1 | Monorepo, backend foundation: Postgres/Flyway, Redis, OpenAPI, validation, structured logs; auth, families, child profiles, secure pairing, confirm/unlink, audit | 1 (backend) | **Done** |
-| 2 | Flutter parent + child app shells: design system (blue header, rounded cards, bottom nav Device / Location / Family / My Account), auth, family, QR pairing (display + scan), unlink | 1 (apps) | Next |
-| 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | |
+| 2 | Flutter parent + child apps and shared `fs_core` package: design system (blue header, rounded cards, bottom nav Device / Location / Family / My Account), auth with token refresh, family/children, QR + typed-code pairing with child consent and parent confirmation, device status, unlink from either side | 1 (apps) | **Done** |
+| 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | Next |
 | 4 | Heartbeat, telemetry (battery / network), online/stale status, FCM push, WebSocket `/ws` events | 2 | |
 | 5 | Kotlin `UsageStatsManager` module, daily usage upload, screen-time rules, downtime schedules | 3 | |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
@@ -31,6 +31,20 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - **Rate limiter fails open** if Redis is down (Redis is not the source of truth); failures are counted in
   `familysafety.ratelimit.unavailable` for alerting.
 - Non-members receive **404 rather than 403** for another family's resources so existence is not leaked.
+
+## Assumptions made in milestone 2
+
+- Flutter 3.50 (stable). Material widgets come from the `material_ui` package (`package:flutter/material.dart`
+  is deprecated since 3.47). Riverpod 3, go_router, dio, flutter_secure_storage, mobile_scanner, qr_flutter.
+- Hand-written typed models instead of freezed/json_serializable (no codegen step yet; revisit when models grow).
+- A shared Dart package `packages/fs_core` holds the API client, models, secure storage and design system.
+- The parent app manages the parent's **first** family (multi-family switching later).
+- Device features are not implemented yet, so every capability shows **"Not available yet"** and the child app
+  states that nothing is being shared. No mock data is shown as real device capability.
+- "Online" is shown only if the device was seen in the last 5 minutes; otherwise "Offline" with "last seen".
+  Until heartbeats land (milestone 4) active devices will therefore show Offline.
+- API base URL is a build-time `--dart-define=API_BASE_URL` (default `http://10.0.2.2:8080`); cleartext HTTP is
+  allowed in debug builds only.
 
 ## Deviations / additions to the spec
 

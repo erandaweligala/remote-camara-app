@@ -1,0 +1,31 @@
+name: flutter
+
+on:
+  push:
+    paths: ["apps/**", "packages/**", ".github/workflows/flutter.yml"]
+  pull_request:
+    paths: ["apps/**", "packages/**", ".github/workflows/flutter.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [packages/fs_core, apps/parent_app, apps/child_app]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
