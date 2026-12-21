@@ -92,7 +92,8 @@ void main() {
     wire(api, refresh);
 
     await expectLater(dio.post<void>('/auth/login', data: {}), throwsA(isA<DioException>()));
-    expect(api.requests.single.headers.containsKey('Authorization'), isFalse);
+    await expectLater(dio.post<void>('/auth/mfa/verify', data: {}), throwsA(isA<DioException>()));
+    expect(api.requests.map((r) => r.headers.containsKey('Authorization')), everyElement(isFalse));
     expect(refresh.requests, isEmpty);
   });
 }

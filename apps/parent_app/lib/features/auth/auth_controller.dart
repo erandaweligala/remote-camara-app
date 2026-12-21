@@ -22,8 +22,20 @@ class AuthController extends AsyncNotifier<Me?> {
     }
   }
 
-  Future<void> login(String email, String password) async {
-    final tokens = await ref.read(parentApiProvider).login(email: email.trim(), password: password);
+  /// Returns a challenge when the account has two-step verification; the caller then asks for a code.
+  Future<LoginMfaRequired?> login(String email, String password) async {
+    final result = await ref.read(parentApiProvider).login(email: email.trim(), password: password);
+    switch (result) {
+      case LoginAuthenticated(:final tokens):
+        await _signIn(tokens);
+        return null;
+      case LoginMfaRequired():
+        return result;
+    }
+  }
+
+  Future<void> completeMfa(String challengeToken, String code) async {
+    final tokens = await ref.read(parentApiProvider).verifyMfa(challengeToken: challengeToken, code: code.trim());
     await _signIn(tokens);
   }
 
@@ -32,6 +44,17 @@ class AuthController extends AsyncNotifier<Me?> {
         .read(parentApiProvider)
         .register(email: email.trim(), password: password, displayName: displayName.trim());
     await _signIn(tokens);
+  }
+
+  /// Confirms the parent is present (password, or MFA code) and stores the fresh access token.
+  Future<void> stepUp({String? password, String? code}) async {
+    final access = await ref.read(parentApiProvider).stepUp(password: password, code: code?.trim());
+    await ref.read(tokenStoreProvider).saveAccessToken(access.token);
+  }
+
+  /// Re-reads the profile after email verification or MFA changes.
+  Future<void> reloadProfile() async {
+    state = AsyncData(await ref.read(parentApiProvider).me());
   }
 
   Future<void> logout() async {

@@ -1,13 +1,67 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fs_core/fs_core.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/providers.dart';
 import '../auth/auth_controller.dart';
+import '../auth/step_up.dart';
+import '../security/recovery_codes_view.dart';
 
 class AccountTab extends ConsumerWidget {
   const AccountTab({super.key, required this.me});
 
   final Me me;
+
+  Future<void> _turnOffMfa(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Turn off two-step verification?'),
+        content: const Text('Your account will be protected by your password only.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            key: const Key('account.mfaOff.confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: FsColors.danger),
+            child: const Text('Turn off'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await _run(context, ref, () async {
+      final done = await withStepUp(context, ref, () async {
+        await ref.read(parentApiProvider).disableMfa();
+        return true;
+      });
+      if (done == true) await ref.read(authControllerProvider.notifier).reloadProfile();
+    });
+  }
+
+  Future<void> _newRecoveryCodes(BuildContext context, WidgetRef ref) async {
+    await _run(context, ref, () async {
+      final codes = await withStepUp(context, ref, () => ref.read(parentApiProvider).regenerateRecoveryCodes());
+      if (codes == null || !context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: SingleChildScrollView(
+            child: RecoveryCodesView(codes: codes, onDone: () => Navigator.pop(ctx)),
+          ),
+        ),
+      );
+    });
+  }
+
+  Future<void> _run(BuildContext context, WidgetRef ref, Future<void> Function() action) async {
+    try {
+      await action();
+    } on ApiException catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -21,19 +75,64 @@ class AccountTab extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FsCard(
-                title: 'Security',
-                child: Column(
+                title: 'Email',
+                child: Row(
                   children: [
-                    FsInfoRow(
-                      label: 'Email verified',
-                      value: me.emailVerified ? 'Yes' : 'Not yet',
-                      icon: Icons.mark_email_read_outlined,
+                    Icon(
+                      me.emailVerified ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
+                      color: me.emailVerified ? FsColors.success : FsColors.warning,
                     ),
-                    FsInfoRow(
-                      label: 'Two-step verification',
-                      value: me.mfaEnabled ? 'On' : 'Not set up',
-                      icon: Icons.verified_user_outlined,
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(me.emailVerified ? 'Verified' : 'Not verified yet')),
+                    if (!me.emailVerified)
+                      TextButton(
+                        key: const Key('account.verifyEmail'),
+                        onPressed: () => context.push('/verify-email'),
+                        child: const Text('Verify'),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              FsCard(
+                title: 'Two-step verification',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.verified_user_outlined, color: me.mfaEnabled ? FsColors.success : FsColors.muted),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            me.mfaEnabled
+                                ? 'On. Signing in needs a code from your authenticator app.'
+                                : 'Off. Add a code from an authenticator app when you sign in.',
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 12),
+                    if (!me.mfaEnabled)
+                      FilledButton(
+                        key: const Key('account.mfaSetup'),
+                        onPressed: () => context.push('/mfa/setup'),
+                        child: const Text('Set up'),
+                      )
+                    else ...[
+                      OutlinedButton(
+                        key: const Key('account.recoveryCodes'),
+                        onPressed: () => _newRecoveryCodes(context, ref),
+                        child: const Text('Get new recovery codes'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        key: const Key('account.mfaOff'),
+                        onPressed: () => _turnOffMfa(context, ref),
+                        style: OutlinedButton.styleFrom(foregroundColor: FsColors.danger),
+                        child: const Text('Turn off'),
+                      ),
+                    ],
                   ],
                 ),
               ),

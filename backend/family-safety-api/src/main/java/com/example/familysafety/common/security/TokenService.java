@@ -2,6 +2,7 @@ package com.example.familysafety.common.security;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -15,6 +16,10 @@ import org.springframework.stereotype.Service;
 public class TokenService {
 
     public static final String PARENT_SCOPE = "parent";
+    /** When the user last authenticated (OIDC-style), used for step-up checks. */
+    public static final String AUTH_TIME_CLAIM = "auth_time";
+    /** Authentication methods used: pwd, mfa (TOTP), rcv (recovery code). */
+    public static final String AMR_CLAIM = "amr";
 
     private final JwtEncoder encoder;
     private final SecurityProperties props;
@@ -26,7 +31,7 @@ public class TokenService {
         this.clock = clock;
     }
 
-    public IssuedAccessToken issueParentAccessToken(UUID userId) {
+    public IssuedAccessToken issueParentAccessToken(UUID userId, Instant authTime, List<String> amr) {
         Instant now = clock.instant();
         Instant exp = now.plus(props.accessTokenTtl());
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -36,6 +41,8 @@ public class TokenService {
                 .issuedAt(now)
                 .expiresAt(exp)
                 .claim("scope", PARENT_SCOPE)
+                .claim(AUTH_TIME_CLAIM, authTime.getEpochSecond())
+                .claim(AMR_CLAIM, amr)
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

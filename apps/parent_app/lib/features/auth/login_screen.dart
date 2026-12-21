@@ -34,7 +34,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _error = null;
     });
     try {
-      await ref.read(authControllerProvider.notifier).login(_email.text, _password.text);
+      final challenge = await ref.read(authControllerProvider.notifier).login(_email.text, _password.text);
+      if (challenge != null && mounted) {
+        _password.clear();
+        context.push('/mfa', extra: challenge);
+      }
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } finally {

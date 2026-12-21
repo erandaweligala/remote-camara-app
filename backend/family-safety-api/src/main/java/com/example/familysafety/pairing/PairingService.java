@@ -13,6 +13,8 @@ import com.example.familysafety.family.FamilyAccess;
 import com.example.familysafety.family.FamilyMember;
 import com.example.familysafety.family.FamilyMemberRepository;
 import com.example.familysafety.family.FamilyRepository;
+import com.example.familysafety.identity.User;
+import com.example.familysafety.identity.UserRepository;
 import com.example.familysafety.pairing.PairingDtos.PairingPreview;
 import com.example.familysafety.pairing.PairingDtos.PairingRedeemed;
 import com.example.familysafety.pairing.PairingDtos.PairingRequestCreated;
@@ -45,11 +47,13 @@ public class PairingService {
     private final DeviceService devices;
     private final AuditService audit;
     private final PairingProperties props;
+    private final UserRepository users;
     private final Clock clock;
 
     public PairingService(PairingRequestRepository requests, FamilyRepository families,
                           FamilyMemberRepository members, FamilyAccess access, DeviceService devices,
-                          AuditService audit, PairingProperties props, Clock clock) {
+                          AuditService audit, PairingProperties props, UserRepository users, Clock clock) {
+        this.users = users;
         this.requests = requests;
         this.families = families;
         this.members = members;
@@ -65,6 +69,9 @@ public class PairingService {
                                         List<Capability> capabilities) {
         access.requireGuardian(familyId, userId);
         access.requireChildProfile(familyId, childProfileId);
+        if (!users.findById(userId).map(User::isEmailVerified).orElse(false)) {
+            throw new ApiException(ErrorCode.EMAIL_NOT_VERIFIED, "Verify your email address before pairing a device");
+        }
         List<Capability> requested = capabilities == null || capabilities.isEmpty()
                 ? List.of(Capability.DEVICE_STATUS)
                 : List.copyOf(EnumSet.copyOf(capabilities));

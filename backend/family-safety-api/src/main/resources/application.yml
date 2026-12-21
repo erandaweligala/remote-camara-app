@@ -21,6 +21,18 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+      # Off only for local Mailpit; production SMTP must use TLS.
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.starttls.required: ${MAIL_STARTTLS:true}
   jackson:
     default-property-inclusion: non_null
     serialization:
@@ -40,6 +52,9 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      enabled: false   # mail outages must not take the API out of rotation
 
 springdoc:
   api-docs:
@@ -55,6 +70,19 @@ familysafety:
     access-token-ttl: PT15M
     refresh-token-ttl: P30D
     device-credential-ttl: P365D
+    # Recent sign-in required for sensitive actions (pairing, MFA changes).
+    step-up-max-age: PT5M
+    # AES-256 key (base64 of 32 random bytes) for encrypting TOTP secrets at rest. From a secret store.
+    data-encryption-key: ${DATA_ENCRYPTION_KEY:}
+  mfa:
+    issuer: Family Safety
+    challenge-ttl: PT5M
+    max-attempts: 5
+  email-verification:
+    code-ttl: PT15M
+    max-attempts: 5
+  mail:
+    from: ${MAIL_FROM:Family Safety <no-reply@familysafety.example>}
   pairing:
     token-ttl: PT5M
   rate-limit:
@@ -62,6 +90,9 @@ familysafety:
     register-per-hour: 20
     pairing-create-per-hour: 20
     pairing-redeem-per-minute: 10
+    email-verification-send-per-hour: 5
+    mfa-verify-per-minute: 10
+    step-up-per-minute: 10
 
 ---
 spring:

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../auth/auth_controller.dart';
 import 'device_status_view.dart';
 
 class DevicesTab extends ConsumerWidget {
@@ -14,6 +15,7 @@ class DevicesTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final devices = ref.watch(familyDevicesProvider(family.id));
+    final emailVerified = ref.watch(authControllerProvider).value?.emailVerified ?? true;
     return RefreshIndicator(
       onRefresh: () => ref.refresh(familyDevicesProvider(family.id).future),
       child: ListView(
@@ -29,6 +31,22 @@ class DevicesTab extends ConsumerWidget {
               onPressed: () => context.push('/pair'),
             ),
           ),
+          if (!emailVerified)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: FsCard(
+                key: const Key('devices.verifyBanner'),
+                onTap: () => context.push('/verify-email'),
+                child: const Row(
+                  children: [
+                    Icon(Icons.mark_email_unread_outlined, color: FsColors.warning),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Verify your email address before pairing a device.')),
+                    Icon(Icons.chevron_right),
+                  ],
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: devices.when(

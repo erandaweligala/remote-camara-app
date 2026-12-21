@@ -4,7 +4,21 @@ import 'package:fs_core/fs_core.dart';
 /// Every backend call the parent app makes. An interface so screens can be tested with a fake.
 abstract interface class ParentApi {
   Future<TokenPair> register({required String email, required String password, required String displayName});
-  Future<TokenPair> login({required String email, required String password});
+  Future<LoginResult> login({required String email, required String password});
+  Future<TokenPair> verifyMfa({required String challengeToken, required String code});
+
+  /// Re-authenticates for a sensitive action: [password] when MFA is off, otherwise [code].
+  Future<AccessToken> stepUp({String? password, String? code});
+
+  Future<void> sendEmailVerification();
+  Future<void> verifyEmail(String code);
+
+  Future<TotpSetup> startTotpSetup();
+
+  /// Returns the one-time recovery codes.
+  Future<List<String>> confirmTotpSetup(String code);
+  Future<void> disableMfa();
+  Future<List<String>> regenerateRecoveryCodes();
   Future<void> logout(String refreshToken);
   Future<Me> me();
 
@@ -42,8 +56,37 @@ class HttpParentApi implements ParentApi {
       );
 
   @override
-  Future<TokenPair> login({required String email, required String password}) async =>
-      TokenPair.fromJson(await _post('/auth/login', {'email': email, 'password': password}));
+  Future<LoginResult> login({required String email, required String password}) async =>
+      LoginResult.fromJson(await _post('/auth/login', {'email': email, 'password': password}));
+
+  @override
+  Future<TokenPair> verifyMfa({required String challengeToken, required String code}) async =>
+      TokenPair.fromJson(await _post('/auth/mfa/verify', {'challengeToken': challengeToken, 'code': code}));
+
+  @override
+  Future<AccessToken> stepUp({String? password, String? code}) async =>
+      AccessToken.fromJson(await _post('/auth/step-up', {'password': ?password, 'code': ?code}));
+
+  @override
+  Future<void> sendEmailVerification() => guardApi(() => _dio.post<void>('/auth/email/verification'));
+
+  @override
+  Future<void> verifyEmail(String code) => guardApi(() => _dio.post<void>('/auth/email/verify', data: {'code': code}));
+
+  @override
+  Future<TotpSetup> startTotpSetup() async => TotpSetup.fromJson(await _post('/auth/mfa/totp/setup'));
+
+  @override
+  Future<List<String>> confirmTotpSetup(String code) async =>
+      _codes(await _post('/auth/mfa/totp/confirm', {'code': code}));
+
+  @override
+  Future<void> disableMfa() => guardApi(() => _dio.post<void>('/auth/mfa/disable'));
+
+  @override
+  Future<List<String>> regenerateRecoveryCodes() async => _codes(await _post('/auth/mfa/recovery-codes'));
+
+  static List<String> _codes(Map<String, dynamic> json) => (json['recoveryCodes'] as List).map((e) => '$e').toList();
 
   @override
   Future<void> logout(String refreshToken) =>

@@ -20,7 +20,7 @@ class AuthInterceptor extends QueuedInterceptor {
   final void Function() onSessionExpired;
 
   static const _retriedKey = 'fs.retried';
-  static const _publicPaths = {'/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'};
+  static const _publicPaths = {'/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/mfa/verify'};
 
   @override
   Future<void> onRequest(RequestOptions options, RequestInterceptorHandler handler) async {

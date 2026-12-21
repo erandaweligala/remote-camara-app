@@ -2,6 +2,13 @@
 spring:
   datasource:
     password: ${DB_PASSWORD:familysafety}
+  mail:
+    properties:
+      # Mailpit speaks plain SMTP.
+      mail.smtp.starttls.enable: false
+      mail.smtp.starttls.required: false
 familysafety:
   security:
     jwt-secret: ${JWT_SECRET:dev-only-insecure-secret-change-me-0123456789}
+    # Fixed 32-byte key, dev only.
+    data-encryption-key: ${DATA_ENCRYPTION_KEY:ZGV2LW9ubHktZGF0YS1lbmNyeXB0aW9uLWtleS0zMmI=}

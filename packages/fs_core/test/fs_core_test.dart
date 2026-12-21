@@ -83,4 +83,30 @@ void main() {
     expect(d.status, DeviceStatus.pendingConfirmation);
     expect(d.lastSeenAt, DateTime.utc(2026, 12, 21, 10));
   });
+
+  group('LoginResult', () {
+    test('parses an authenticated login', () {
+      final r = LoginResult.fromJson({
+        'status': 'AUTHENTICATED',
+        'accessToken': 'a',
+        'accessTokenExpiresAt': '2030-01-01T00:00:00Z',
+        'refreshToken': 'r',
+        'refreshTokenExpiresAt': '2030-01-01T00:00:00Z',
+      });
+      expect(r, isA<LoginAuthenticated>());
+      expect((r as LoginAuthenticated).tokens.refreshToken, 'r');
+    });
+    test('parses an MFA challenge', () {
+      final r = LoginResult.fromJson({
+        'status': 'MFA_REQUIRED',
+        'mfaChallengeToken': 'fsm_x',
+        'mfaChallengeExpiresAt': '2030-01-01T00:00:00Z',
+      });
+      expect((r as LoginMfaRequired).challengeToken, 'fsm_x');
+    });
+  });
+
+  test('TotpSetup groups the secret for manual entry', () {
+    expect(const TotpSetup(secret: 'ABCDEFGHIJ', otpauthUri: 'x').groupedSecret, 'ABCD EFGH IJ');
+  });
 }

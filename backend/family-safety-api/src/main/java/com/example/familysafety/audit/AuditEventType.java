@@ -9,6 +9,12 @@ public final class AuditEventType {
     public static final String DEVICE_PAIRING_REDEEMED = "DEVICE_PAIRING_REDEEMED";
     public static final String DEVICE_PAIRING_CONFIRMED = "DEVICE_PAIRING_CONFIRMED";
     public static final String DEVICE_UNLINKED = "DEVICE_UNLINKED";
+    public static final String EMAIL_VERIFIED = "EMAIL_VERIFIED";
+    public static final String MFA_ENABLED = "MFA_ENABLED";
+    public static final String MFA_DISABLED = "MFA_DISABLED";
+    public static final String MFA_RECOVERY_CODES_REGENERATED = "MFA_RECOVERY_CODES_REGENERATED";
+    public static final String MFA_RECOVERY_CODE_USED = "MFA_RECOVERY_CODE_USED";
+    public static final String STEP_UP_COMPLETED = "STEP_UP_COMPLETED";
 
     private AuditEventType() {
     }

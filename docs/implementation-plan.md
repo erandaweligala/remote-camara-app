@@ -8,7 +8,7 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 |---|-----------|-----------|--------|
 | 1 | Monorepo, backend foundation: Postgres/Flyway, Redis, OpenAPI, validation, structured logs; auth, families, child profiles, secure pairing, confirm/unlink, audit | 1 (backend) | **Done** |
 | 2 | Flutter parent + child apps and shared `fs_core` package: design system (blue header, rounded cards, bottom nav Device / Location / Family / My Account), auth with token refresh, family/children, QR + typed-code pairing with child consent and parent confirmation, device status, unlink from either side | 1 (apps) | **Done** |
-| 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | Next |
+| 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | **Done** |
 | 4 | Heartbeat, telemetry (battery / network), online/stale status, FCM push, WebSocket `/ws` events | 2 | |
 | 5 | Kotlin `UsageStatsManager` module, daily usage upload, screen-time rules, downtime schedules | 3 | |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
@@ -46,6 +46,22 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - API base URL is a build-time `--dart-define=API_BASE_URL` (default `http://10.0.2.2:8080`); cleartext HTTP is
   allowed in debug builds only.
 
+## Assumptions made in milestone 3
+
+- **Email verification** by a 6-digit code (15 min, 5 attempts, stored as a hash), sent over plain SMTP.
+  Registration sends the first code; failure to send does not fail registration. Mailpit stands in locally;
+  the production provider is still open (question 3).
+- **MFA is optional** and TOTP only (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step, a code is accepted once).
+  The secret is encrypted at rest with AES-256-GCM (`DATA_ENCRYPTION_KEY`). Enabling MFA issues
+  **10 single-use recovery codes**, shown once and stored as hashes. SMS/email OTP are not offered.
+- Login for an MFA account returns `MFA_REQUIRED` with a 5-minute, 5-attempt challenge instead of tokens.
+- **Step-up**: sensitive actions need a sign-in no older than 5 minutes (`auth_time` claim). Otherwise the API
+  answers `403 STEP_UP_REQUIRED` and the app asks for the password, or a TOTP/recovery code when MFA is on.
+  Refreshing tokens keeps the original `auth_time`, so a refresh does not count as re-authentication.
+- Step-up currently guards: creating a pairing request, starting MFA setup, disabling MFA, regenerating
+  recovery codes. **Creating a pairing request also needs a verified email** (`403 EMAIL_NOT_VERIFIED`).
+  Later milestones will add location access, remote sessions and guardian changes to the step-up list.
+
 ## Deviations / additions to the spec
 
 - Pairing flow is **preview → redeem → parent confirm** to satisfy §5.2 steps 5–7:
@@ -68,5 +84,6 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 7. Subscription model.
 8. Location retention period.
 9. Is screen sharing required in the first public release?
-10. **New:** Should pending (redeemed but unconfirmed) devices expire automatically, and after how long?
-11. **New:** Should a parent be able to remove a child profile, and what happens to its devices and data?
+10. **New (M3):** Should MFA be mandatory for parents, at least before enabling location or screen sharing?
+11. **New:** Should pending (redeemed but unconfirmed) devices expire automatically, and after how long?
+12. **New:** Should a parent be able to remove a child profile, and what happens to its devices and data?

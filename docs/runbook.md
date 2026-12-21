@@ -9,6 +9,7 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
 - API: http://localhost:8080/api/v1 · Swagger UI: http://localhost:8080/swagger-ui.html
+- Mail (Mailpit): verification emails are caught at http://localhost:8025 — nothing is delivered.
 - Health: `/actuator/health/liveness`, `/actuator/health/readiness` · Metrics: `/actuator/prometheus`
 
 ## Mobile apps
@@ -22,7 +23,8 @@ cd apps/child_app  && flutter run --dart-define=API_BASE_URL=http://10.0.2.2:808
 
 `flutter analyze && flutter test` in `packages/fs_core`, `apps/parent_app`, `apps/child_app`.
 `apps/parent_app/test/backend_contract_test.dart` exercises the real client against a live backend when
-`FS_E2E_BASE_URL` is set.
+`FS_E2E_BASE_URL` is set (e.g. `http://localhost:8080`); it reads the verification code from Mailpit
+(`FS_E2E_MAILPIT_URL`, default `http://localhost:8025`).
 
 ## Tests
 
@@ -34,4 +36,6 @@ database 1 so their rate-limit counters do not affect a dev server on database 0
 ## Production configuration
 
 Required: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `JWT_SECRET` (≥ 32 bytes),
+`DATA_ENCRYPTION_KEY` (base64 of exactly 32 random bytes: `openssl rand -base64 32`; losing it makes enrolled
+TOTP secrets unreadable), `MAIL_HOST`, `MAIL_PORT`, `MAIL_STARTTLS` (default true), `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`,
 `SPRING_PROFILES_ACTIVE=prod` (JSON logs). See `backend/family-safety-api/.env.example`.

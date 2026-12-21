@@ -3,6 +3,7 @@ package com.example.familysafety.pairing;
 import com.example.familysafety.common.ratelimit.RateLimitProperties;
 import com.example.familysafety.common.ratelimit.RateLimiter;
 import com.example.familysafety.common.security.CurrentActor;
+import com.example.familysafety.common.security.StepUpPolicy;
 import com.example.familysafety.common.web.ClientIp;
 import com.example.familysafety.pairing.PairingDtos.CreatePairingRequest;
 import com.example.familysafety.pairing.PairingDtos.PairingCodeRequest;
@@ -32,8 +33,11 @@ public class PairingController {
     private final PairingService pairingService;
     private final RateLimiter rateLimiter;
     private final RateLimitProperties limits;
+    private final StepUpPolicy stepUp;
 
-    public PairingController(PairingService pairingService, RateLimiter rateLimiter, RateLimitProperties limits) {
+    public PairingController(PairingService pairingService, RateLimiter rateLimiter, RateLimitProperties limits,
+                             StepUpPolicy stepUp) {
+        this.stepUp = stepUp;
         this.pairingService = pairingService;
         this.rateLimiter = rateLimiter;
         this.limits = limits;
@@ -44,6 +48,8 @@ public class PairingController {
     @ResponseStatus(HttpStatus.CREATED)
     public PairingRequestCreated create(@PathVariable UUID familyId, @Valid @RequestBody CreatePairingRequest req) {
         UUID userId = CurrentActor.parentUserId();
+        // Adding a monitored device is sensitive: require a recent sign-in.
+        stepUp.requireRecentAuthentication();
         rateLimiter.check("pairing-create", userId.toString(), limits.pairingCreatePerHour(), Duration.ofHours(1));
         return pairingService.create(userId, familyId, req.childProfileId(), req.capabilities());
     }

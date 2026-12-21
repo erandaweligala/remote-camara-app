@@ -1,4 +1,4 @@
-# Security notes (milestone 1)
+# Security notes
 
 - Passwords: BCrypt cost 12; login uses a dummy hash for unknown emails to equalise timing; identical error
   for wrong password and unknown email.
@@ -20,7 +20,18 @@
 - `server.forward-headers-strategy=framework`: the edge proxy **must overwrite** `X-Forwarded-For`, otherwise
   clients can spoof their IP for rate limiting.
 
+- Email verification (M3): 6-digit code, 15 min, 5 attempts, SHA-256 of user id + code stored; a new code
+  retires older ones; sending is rate-limited. Pairing a device requires a verified email.
+- MFA (M3): TOTP secrets encrypted with AES-256-GCM using `DATA_ENCRYPTION_KEY` (32 bytes, required; the app
+  refuses to start without it). Replay of a used time step is rejected. Recovery codes are hashed, single use.
+  MFA challenges are hashed, expire after 5 minutes and lock after 5 wrong codes.
+- Step-up (M3): `auth_time` in the access token must be ≤ 5 minutes old for sensitive actions; refresh keeps
+  the original `auth_time`/`amr` so it cannot be used to refresh the "recent sign-in" state.
+- Audit events for email verification, MFA enabled/disabled, recovery codes regenerated/used, step-up.
+  Codes, secrets and tokens never appear in audit metadata or logs.
+
 ## Not yet implemented (tracked in the plan)
 
-Email verification, MFA/step-up auth, new-parent-access alerts, credential rotation, pending-device expiry,
-encryption at rest configuration, admin access auditing.
+New-parent-access alerts, credential rotation, pending-device expiry, `DATA_ENCRYPTION_KEY` rotation (values are
+versioned `v1:` to allow it), database/disk encryption configuration, admin access auditing, mandatory MFA
+(open question).

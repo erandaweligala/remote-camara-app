@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/providers.dart';
+import '../auth/step_up.dart';
 import '../family/add_child_dialog.dart';
 
 /// Parent side of pairing: pick child + features, show a short-lived QR/code, then confirm the device
@@ -30,6 +31,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
   Device? _candidate;
   bool _busy = false;
   String? _error;
+  bool _needsEmailVerification = false;
   Timer? _ticker;
   Timer? _poller;
 
@@ -55,7 +57,13 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
     final api = ref.read(parentApiProvider);
     try {
       _knownDeviceIds = (await api.listDevices(family.id)).map((d) => d.id).toSet();
-      final req = await api.createPairingRequest(family.id, _childId!, _capabilities.toList());
+      if (!mounted) return;
+      final req = await withStepUp(
+        context,
+        ref,
+        () => api.createPairingRequest(family.id, _childId!, _capabilities.toList()),
+      );
+      if (req == null || !mounted) return;
       setState(() => _request = req);
       _stopTimers();
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -64,7 +72,10 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
       });
       _poller = Timer.periodic(widget.pollInterval, (_) => _poll(family.id));
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      setState(() {
+        _error = e.message;
+        _needsEmailVerification = e.code == ApiErrorCodes.emailNotVerified;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -144,6 +155,15 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Text(_error!, style: const TextStyle(color: FsColors.danger)),
+          ),
+        if (_needsEmailVerification)
+          TextButton(
+            key: const Key('pair.verifyEmail'),
+            onPressed: () async {
+              await context.push('/verify-email');
+              if (mounted) setState(() => _needsEmailVerification = false);
+            },
+            child: const Text('Verify email now'),
           ),
       ],
     );

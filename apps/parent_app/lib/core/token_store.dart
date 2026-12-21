@@ -39,6 +39,13 @@ class TokenStore {
     await _store.write(_refreshKey, tokens.refreshToken);
   }
 
+  /// Replaces only the access token (after step-up); the refresh token is unchanged.
+  Future<void> saveAccessToken(String token) async {
+    await _load();
+    _access = token;
+    await _store.write(_accessKey, token);
+  }
+
   Future<void> clear() async {
     _access = null;
     _refresh = null;

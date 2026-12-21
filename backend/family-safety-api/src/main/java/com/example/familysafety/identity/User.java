@@ -39,6 +39,21 @@ public class User {
     @Column(name = "mfa_enabled", nullable = false)
     private boolean mfaEnabled;
 
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    @Column(name = "totp_secret_enc")
+    private String totpSecretEnc;
+
+    @Column(name = "totp_pending_secret_enc")
+    private String totpPendingSecretEnc;
+
+    @Column(name = "totp_last_step")
+    private Long totpLastStep;
+
+    @Column(name = "mfa_enabled_at")
+    private Instant mfaEnabledAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -58,7 +73,49 @@ public class User {
         this.updatedAt = now;
     }
 
+    public void markEmailVerified(Instant now) {
+        if (!emailVerified) {
+            emailVerified = true;
+            emailVerifiedAt = now;
+            updatedAt = now;
+        }
+    }
+
+    public void startTotpEnrollment(String encryptedSecret, Instant now) {
+        totpPendingSecretEnc = encryptedSecret;
+        updatedAt = now;
+    }
+
+    /** Promotes the pending secret; {@code acceptedStep} is recorded so the confirming code cannot be replayed. */
+    public void enableMfa(long acceptedStep, Instant now) {
+        if (totpPendingSecretEnc == null) {
+            throw new IllegalStateException("No TOTP enrolment in progress");
+        }
+        totpSecretEnc = totpPendingSecretEnc;
+        totpPendingSecretEnc = null;
+        totpLastStep = acceptedStep;
+        mfaEnabled = true;
+        mfaEnabledAt = now;
+        updatedAt = now;
+    }
+
+    public void disableMfa(Instant now) {
+        totpSecretEnc = null;
+        totpPendingSecretEnc = null;
+        totpLastStep = null;
+        mfaEnabled = false;
+        mfaEnabledAt = null;
+        updatedAt = now;
+    }
+
+    public void recordTotpStep(long step) {
+        totpLastStep = step;
+    }
+
     public UUID getId() { return id; }
+    public String getTotpSecretEnc() { return totpSecretEnc; }
+    public String getTotpPendingSecretEnc() { return totpPendingSecretEnc; }
+    public Long getTotpLastStep() { return totpLastStep; }
     public String getEmail() { return email; }
     public String getPhone() { return phone; }
     public String getDisplayName() { return displayName; }

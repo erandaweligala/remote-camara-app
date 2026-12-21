@@ -11,6 +11,7 @@ spring:
 familysafety:
   security:
     jwt-secret: test-only-secret-0123456789-abcdefghijklmnop
+    data-encryption-key: dGVzdC1vbmx5LWRhdGEtZW5jcnlwdGlvbi1rZXkzMmI=
   rate-limit:
     login-per-minute: 5
     register-per-hour: 10000

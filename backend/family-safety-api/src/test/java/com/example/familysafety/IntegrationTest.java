@@ -9,13 +9,20 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.UUID;
+import com.example.familysafety.support.CapturingEmailSender;
+import com.example.familysafety.support.MutableClock;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,6 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(IntegrationTest.CleanSchema.class)
 public abstract class IntegrationTest {
 
     protected static final String PASSWORD = "correct-horse-battery";
@@ -39,8 +47,38 @@ public abstract class IntegrationTest {
     @Autowired
     protected ObjectMapper json;
 
+    @Autowired
+    protected CapturingEmailSender mail;
+
+    @Autowired
+    protected MutableClock clock;
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    /** Rate-limit windows outlive a test (and a test run); start each test from empty counters in the test DB. */
+    @BeforeEach
+    void resetRateLimits() {
+        redis.execute((RedisCallback<Void>) c -> {
+            c.serverCommands().flushDb();
+            return null;
+        });
+    }
+
     @TestConfiguration
     static class CleanSchema {
+        @Bean
+        @Primary
+        CapturingEmailSender capturingEmailSender() {
+            return new CapturingEmailSender();
+        }
+
+        @Bean
+        @Primary
+        MutableClock mutableClock() {
+            return new MutableClock();
+        }
+
         @Bean
         FlywayMigrationStrategy cleanMigrate() {
             return (Flyway flyway) -> {
@@ -54,7 +92,14 @@ public abstract class IntegrationTest {
 
     protected record PairedDevice(UUID deviceId, String credential) { }
 
+    /** Registers a parent and verifies their email (needed for pairing). */
     protected Parent registerParent() throws Exception {
+        Parent p = registerUnverifiedParent();
+        call(post("/api/v1/auth/email/verify"), p.accessToken(), Map.of("code", mail.latestCodeFor(p.email())), 204);
+        return p;
+    }
+
+    protected Parent registerUnverifiedParent() throws Exception {
         String email = "parent-" + UUID.randomUUID() + "@example.test";
         JsonNode body = call(post("/api/v1/auth/register"), null,
                 Map.of("email", email, "password", PASSWORD, "displayName", "Parent"), 201);

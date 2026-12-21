@@ -1,5 +1,7 @@
-// Runs the app's real HTTP client and models against a live backend. Skipped unless FS_E2E_BASE_URL is set:
-//   FS_E2E_BASE_URL=http://localhost:8080 flutter test test/backend_contract_test.dart
+// Runs the app's real HTTP client and models against a live backend. Skipped unless FS_E2E_BASE_URL is set.
+// The verification email is read from Mailpit (docs/runbook.md):
+//   FS_E2E_BASE_URL=http://localhost:8080 FS_E2E_MAILPIT_URL=http://localhost:8025 \
+//     flutter test test/backend_contract_test.dart
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -11,17 +13,49 @@ import 'package:parent_app/core/token_store.dart';
 
 void main() {
   final baseUrl = Platform.environment['FS_E2E_BASE_URL'];
+  final mailpitUrl = Platform.environment['FS_E2E_MAILPIT_URL'] ?? 'http://localhost:8025';
+
+  /// Latest 6-digit verification code Mailpit received for [email].
+  Future<String> verificationCodeFor(String email) async {
+    final mailpit = Dio(BaseOptions(baseUrl: mailpitUrl));
+    for (var i = 0; i < 20; i++) {
+      final search = await mailpit.get<Map<String, dynamic>>('/api/v1/search', queryParameters: {'query': 'to:$email'});
+      final messages = search.data!['messages'] as List<dynamic>;
+      if (messages.isNotEmpty) {
+        final id = (messages.first as Map<String, dynamic>)['ID'];
+        final msg = await mailpit.get<Map<String, dynamic>>('/api/v1/message/$id');
+        return RegExp(r'\b(\d{6})\b').firstMatch(msg.data!['Text'] as String)!.group(1)!;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    throw StateError('no verification email for $email');
+  }
 
   test('parent + device pairing contract', () async {
     final config = ApiConfig(baseUrl: baseUrl!);
     final tokens = TokenStore(InMemoryKeyValueStore());
     final dio = createDio(config);
-    dio.interceptors.add(AuthInterceptor(tokens: tokens, dio: dio, refreshDio: createDio(config), onSessionExpired: () {}));
+    dio.interceptors.add(
+      AuthInterceptor(tokens: tokens, dio: dio, refreshDio: createDio(config), onSessionExpired: () {}),
+    );
     final api = HttpParentApi(dio);
 
     final email = 'e2e-${DateTime.now().microsecondsSinceEpoch}@example.test';
     await tokens.save(await api.register(email: email, password: 'correct-horse-battery', displayName: 'E2E'));
     expect((await api.me()).email, email);
+    expect((await api.me()).emailVerified, isFalse);
+
+    // A second sign-in on an account without MFA is authenticated straight away.
+    final login = await api.login(email: email, password: 'correct-horse-battery');
+    expect(login, isA<LoginAuthenticated>());
+    await tokens.save((login as LoginAuthenticated).tokens);
+
+    await api.verifyEmail(await verificationCodeFor(email));
+    expect((await api.me()).emailVerified, isTrue);
+
+    // Pairing needs a recent sign-in; the step-up endpoint takes the password for non-MFA accounts.
+    final access = await api.stepUp(password: 'correct-horse-battery');
+    await tokens.saveAccessToken(access.token);
 
     final family = await api.createFamily('Contract Family');
     final child = await api.createChild(family.id, 'Sam');
@@ -33,38 +67,56 @@ void main() {
     // Device side, using the same wire format as the child app.
     final device = createDio(config);
     final preview = PairingPreview.fromJson(
-        (await device.post<Map<String, dynamic>>('/pairing/preview', data: {'pairingCode': req.pairingCode})).data!);
+      (await device.post<Map<String, dynamic>>('/pairing/preview', data: {'pairingCode': req.pairingCode})).data!,
+    );
     expect(preview.familyName, 'Contract Family');
     expect(preview.requestedCapabilities, [Capability.deviceStatus, Capability.location]);
 
-    final redeemed = PairingRedeemed.fromJson((await device.post<Map<String, dynamic>>('/devices/pair', data: {
-      'pairingCode': req.pairingCode, 'platform': 'ANDROID', 'deviceName': "Sam's phone", 'deviceModel': 'Pixel',
-    })).data!);
+    final redeemed = PairingRedeemed.fromJson(
+      (await device.post<Map<String, dynamic>>(
+        '/devices/pair',
+        data: {
+          'pairingCode': req.pairingCode,
+          'platform': 'ANDROID',
+          'deviceName': "Sam's phone",
+          'deviceModel': 'Pixel',
+        },
+      )).data!,
+    );
     expect(redeemed.status, DeviceStatus.pendingConfirmation);
 
     final pending = await api.listDevices(family.id);
     expect(pending.single.status, DeviceStatus.pendingConfirmation);
     expect((await api.confirmDevice(redeemed.deviceId)).status, DeviceStatus.active);
 
-    final self = Device.fromJson((await device.get<Map<String, dynamic>>('/devices/${redeemed.deviceId}',
-            options: Options(headers: {'Authorization': 'Bearer ${redeemed.deviceCredential}'})))
-        .data!);
+    final self = Device.fromJson(
+      (await device.get<Map<String, dynamic>>(
+        '/devices/${redeemed.deviceId}',
+        options: Options(headers: {'Authorization': 'Bearer ${redeemed.deviceCredential}'}),
+      )).data!,
+    );
     expect(self.status, DeviceStatus.active);
 
     await api.unlinkDevice(redeemed.deviceId);
     await expectLater(
-      guardApi(() => device.get<void>('/devices/${redeemed.deviceId}',
-          options: Options(headers: {'Authorization': 'Bearer ${redeemed.deviceCredential}'}))),
+      guardApi(
+        () => device.get<void>(
+          '/devices/${redeemed.deviceId}',
+          options: Options(headers: {'Authorization': 'Bearer ${redeemed.deviceCredential}'}),
+        ),
+      ),
       throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
     );
 
     // Expired access token path: force a refresh through the interceptor.
-    await tokens.save(TokenPair(
-      accessToken: 'expired.invalid.token',
-      accessTokenExpiresAt: DateTime.now(),
-      refreshToken: (await tokens.refreshToken())!,
-      refreshTokenExpiresAt: DateTime.now().add(const Duration(days: 1)),
-    ));
+    await tokens.save(
+      TokenPair(
+        accessToken: 'expired.invalid.token',
+        accessTokenExpiresAt: DateTime.now(),
+        refreshToken: (await tokens.refreshToken())!,
+        refreshTokenExpiresAt: DateTime.now().add(const Duration(days: 1)),
+      ),
+    );
     expect((await api.me()).email, email);
   }, skip: baseUrl == null ? 'set FS_E2E_BASE_URL to run against a live backend' : null);
 }
