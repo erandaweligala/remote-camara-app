@@ -13,9 +13,11 @@ import 'package:material_ui/material_ui.dart';
       if (d.stateOf(Capability.deviceStatus) == CapabilityState.pausedByChild) {
         return (label: 'Sharing paused', color: FsColors.warning);
       }
-      return isLive(d, now: now)
-          ? (label: 'Online', color: FsColors.success)
-          : (label: 'Offline', color: FsColors.danger);
+      return switch (presenceOf(d, now: now)) {
+        Presence.online => (label: 'Online', color: FsColors.success),
+        Presence.checkingIn => (label: 'Checking in', color: FsColors.blue),
+        Presence.offline => (label: 'Offline', color: FsColors.danger),
+      };
   }
 }
 
@@ -23,7 +25,17 @@ String lastSeenText(Device d, {DateTime? now}) {
   if (d.stateOf(Capability.deviceStatus) == CapabilityState.pausedByChild) {
     return 'Your child paused status sharing on the device';
   }
-  return d.lastSeenAt == null ? 'Never seen' : 'Last seen ${timeAgo(d.lastSeenAt!, now: now)}';
+  if (d.lastSeenAt == null) return 'Never seen';
+  final ago = timeAgo(d.lastSeenAt!, now: now);
+  return presenceOf(d, now: now) == Presence.checkingIn ? 'Checked in $ago' : 'Last seen $ago';
+}
+
+/// How often the parent can expect news from this device; honest about background check-ins being periodic.
+String reportingModeText(Device d) {
+  if (d.stateOf(Capability.deviceStatus) == CapabilityState.pausedByChild) return 'Paused by your child';
+  return d.backgroundReporting
+      ? 'While the app is open, and about every 15 minutes when it is closed (your child sees a notification)'
+      : 'Only while the app is open on the phone';
 }
 
 /// "81% · charging", with "as of …" whenever the reading is not live.

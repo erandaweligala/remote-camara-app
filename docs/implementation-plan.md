@@ -10,7 +10,7 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 | 2 | Flutter parent + child apps and shared `fs_core` package: design system (blue header, rounded cards, bottom nav Device / Location / Family / My Account), auth with token refresh, family/children, QR + typed-code pairing with child consent and parent confirmation, device status, unlink from either side | 1 (apps) | **Done** |
 | 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | **Done** |
 | 4a | Heartbeat, battery/network telemetry, online/offline presence, child pause/resume, WebSocket `/ws` live updates, parent dashboard | 2 | **Done** |
-| 4b | Background status reporting (WorkManager, visible notification), FCM push (needs a Firebase project) | 2 | Next |
+| 4b | Opt-in background status check-ins (WorkManager, visible notification), parent alerts via FCM push (off until a Firebase project is configured) | 2 | **Done** (APK build not yet verified, see below) |
 | 5 | Kotlin `UsageStatsManager` module, daily usage upload, screen-time rules, downtime schedules | 3 | |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
 | 7 | Remote-session state machine + signalling, MediaProjection, WebRTC/TURN (behind capability flag) | 5 | |
@@ -85,6 +85,30 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
   but never replace a newer snapshot.
 - Device reporting is rate-limited to 12 calls per minute per device.
 
+## Assumptions made in milestone 4b
+
+- **Background sharing is a separate, explicit choice by the child** ("Also share when the app is closed"),
+  off by default, offered only while status sharing is on. Turning it on shows Android's own notification
+  permission dialog (Android 13+); if notifications are refused or later blocked, background sharing stays off
+  or stops — the phone never shares in the background without the visible "Sharing device status with …"
+  notification. The notification is re-shown on every check-in and removed when sharing stops.
+- **Cadence is honest**: Android WorkManager runs about every 15 minutes at best and later under Doze or battery
+  saver. The parent app shows such a device as **"Checking in"** ("Checked in 10 min ago"), never as "Online";
+  "Online" still means heard from within 3 minutes. A background device is marked offline after **45 minutes**
+  without a check-in (foreground devices: 3 minutes).
+- Pausing status sharing, unlinking (either side) or a revoked credential stops background check-ins; the
+  background job also stops itself on 401/404/409. Opening the child app reconciles phone and server.
+- **Parent alerts (push)** are sent for: the child paused sharing, the phone was unlinked *from the phone*, and a
+  background-reporting phone stopped checking in. Alerts carry the device name only. Parents turn alerts on per
+  phone in *My Account*; signing out removes that phone's token from the server first. Tokens are stored
+  encrypted (AES-GCM) and looked up by SHA-256 hash; tokens FCM reports as unregistered are deleted.
+- **Push is off unless configured**: the server sends nothing without `FCM_PROJECT_ID` + `FCM_CREDENTIALS_FILE`
+  and says so (`GET /me/push` → `available: false`); the parent app built without `FIREBASE_*` dart-defines says
+  "Alerts are not set up in this build" instead of offering a switch that does nothing.
+- **Not verified here**: Android APK builds (no Android SDK in this environment; CI is currently blocked by a
+  GitHub account billing issue) and real FCM delivery (no Firebase project). Unit/widget tests, backend ITs
+  with a fake FCM endpoint and the live-backend contract test pass.
+
 ## Deviations / additions to the spec
 
 - Pairing flow is **preview → redeem → parent confirm** to satisfy §5.2 steps 5–7:
@@ -96,6 +120,9 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
   and `confirmed_at`, `users.display_name` and `email_verified`, and the `refresh_tokens` table.
 - Added `PUT /devices/{id}/sharing` (child pause/resume) and `DEVICE_STATUS_CHANGED` / `PAUSED_BY_CHILD`.
   Telemetry is also accepted as a heartbeat, so the child app sends one call per minute.
+- Added `PUT /devices/{id}/background-reporting`, `devices.background_reporting`, `GET /me/push`,
+  `PUT /me/push-tokens`, `POST /me/push-tokens/unregister` and the `push_tokens` table (M4b). Status responses
+  add `live`, `backgroundReporting` and `backgroundIntervalSeconds`.
 - Only Phase 1 tables are migrated; telemetry/usage/location/session tables arrive with their milestones.
 
 ## Open questions (spec §18, still unresolved)
@@ -112,7 +139,9 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 10. **New (M3):** Should MFA be mandatory for parents, at least before enabling location or screen sharing?
 11. **New (M4):** How long may status history be kept, and should a parent see a history graph or only the
     latest reading?
-12. **New (M4):** Which Firebase project / account hosts FCM, and which events should notify a parent (e.g.
-    device offline for N hours, sharing paused, low battery)?
+12. **New (M4):** Which Firebase project / account hosts FCM? Alerts currently cover sharing paused, unlinked
+    from the phone and background check-ins stopping; should low battery or others be added?
 13. **New:** Should pending (redeemed but unconfirmed) devices expire automatically, and after how long?
 14. **New:** Should a parent be able to remove a child profile, and what happens to its devices and data?
+15. **New (M4b):** Is a ~15-minute background check-in acceptable, or is a foreground service (permanent
+    notification, more battery) wanted for specific cases?

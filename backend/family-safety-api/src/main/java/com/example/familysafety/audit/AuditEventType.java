@@ -17,6 +17,8 @@ public final class AuditEventType {
     public static final String STEP_UP_COMPLETED = "STEP_UP_COMPLETED";
     public static final String DEVICE_SHARING_PAUSED = "DEVICE_SHARING_PAUSED";
     public static final String DEVICE_SHARING_RESUMED = "DEVICE_SHARING_RESUMED";
+    public static final String DEVICE_BACKGROUND_REPORTING_ON = "DEVICE_BACKGROUND_REPORTING_ON";
+    public static final String DEVICE_BACKGROUND_REPORTING_OFF = "DEVICE_BACKGROUND_REPORTING_OFF";
 
     private AuditEventType() {
     }

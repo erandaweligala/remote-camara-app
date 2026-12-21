@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../core/push/push_registration.dart';
 import '../auth/auth_controller.dart';
 import '../auth/step_up.dart';
 import '../security/recovery_codes_view.dart';
@@ -136,6 +137,8 @@ class AccountTab extends ConsumerWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              const _AlertsCard(),
               const SizedBox(height: 24),
               OutlinedButton.icon(
                 key: const Key('account.signOut'),
@@ -147,6 +150,79 @@ class AccountTab extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Alerts on this phone: when a child pauses sharing, unlinks from the phone, or a phone that checks in
+/// in the background goes quiet. Honest about builds or servers where alerts are not set up.
+class _AlertsCard extends ConsumerWidget {
+  const _AlertsCard();
+
+  Future<void> _toggle(BuildContext context, WidgetRef ref, bool on) async {
+    final notifier = ref.read(pushRegistrationProvider.notifier);
+    try {
+      if (!on) {
+        await notifier.disable();
+        return;
+      }
+      final result = await notifier.enable();
+      if (!context.mounted) return;
+      final message = switch (result) {
+        PushEnableResult.enabled => null,
+        PushEnableResult.permissionDenied => 'Allow notifications for Family Safety in Android settings to get alerts.',
+        PushEnableResult.unavailable => 'Alerts could not be set up on this phone.',
+      };
+      if (message != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } on ApiException catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final supported = ref.watch(pushMessagingProvider).supported;
+    final server = ref.watch(pushStatusProvider);
+    final registered = ref.watch(pushRegistrationProvider).value ?? false;
+    final serverReady = server.value?.available ?? false;
+
+    final String detail;
+    if (!supported) {
+      detail = 'Alerts are not set up in this build of the app. Check the Devices tab for status.';
+    } else if (server.isLoading) {
+      detail = 'Checking…';
+    } else if (!serverReady) {
+      detail = 'Alerts are not turned on for this service yet. Check the Devices tab for status.';
+    } else {
+      detail = registered
+          ? 'On. You get an alert when sharing is paused, a phone is unlinked, or a phone stops checking in.'
+          : 'Off. Turn on to get an alert when sharing is paused, a phone is unlinked, or a phone stops checking in.';
+    }
+
+    return FsCard(
+      title: 'Alerts',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.notifications_outlined, color: registered ? FsColors.success : FsColors.muted),
+              const SizedBox(width: 12),
+              const Expanded(child: Text('Alerts on this phone')),
+              Switch(
+                key: const Key('account.alerts'),
+                value: registered,
+                onChanged: supported && (serverReady || registered) ? (on) => _toggle(context, ref, on) : null,
+              ),
+            ],
+          ),
+          Text(
+            detail,
+            key: const Key('account.alertsDetail'),
+            style: const TextStyle(color: FsColors.muted),
+          ),
+        ],
+      ),
     );
   }
 }

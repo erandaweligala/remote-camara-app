@@ -1,6 +1,10 @@
 import 'dart:convert';
 
 import 'package:child_app/app.dart';
+import 'package:child_app/core/background/background_flag.dart';
+import 'package:child_app/core/background/background_scheduler.dart';
+import 'package:child_app/core/background/status_check_in.dart';
+import 'package:child_app/core/background/status_notice.dart';
 import 'package:child_app/core/device_api.dart';
 import 'package:child_app/core/device_info.dart';
 import 'package:child_app/core/providers.dart';
@@ -20,6 +24,9 @@ class FakeDeviceApi implements DeviceApi {
   final sent = <StatusReading>[];
   bool statusPaused = false;
   List<Capability> consented = const [Capability.deviceStatus];
+  bool backgroundReporting = false;
+  final backgroundCalls = <bool>[];
+  ApiException? sendError;
 
   List<CapabilityStatus> _capabilities() => [
     for (final c in consented)
@@ -38,6 +45,7 @@ class FakeDeviceApi implements DeviceApi {
     online: !statusPaused,
     capabilities: _capabilities(),
     heartbeatInterval: const Duration(seconds: 60),
+    backgroundReporting: backgroundReporting,
   );
 
   @override
@@ -45,6 +53,7 @@ class FakeDeviceApi implements DeviceApi {
     if (statusPaused) {
       throw const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'paused');
     }
+    if (sendError != null) throw sendError!;
     sent.add(reading);
     return _live();
   }
@@ -57,6 +66,17 @@ class FakeDeviceApi implements DeviceApi {
     required bool paused,
   }) async {
     statusPaused = paused;
+    if (paused) backgroundReporting = false;
+    return _live();
+  }
+
+  @override
+  Future<DeviceLiveStatus> setBackgroundReporting(String deviceId, String credential, {required bool enabled}) async {
+    if (enabled && statusPaused) {
+      throw const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'paused');
+    }
+    backgroundCalls.add(enabled);
+    backgroundReporting = enabled;
     return _live();
   }
 
@@ -108,6 +128,7 @@ class FakeDeviceApi implements DeviceApi {
       deviceName: "Sam's phone",
       status: status,
       capabilities: _capabilities(),
+      backgroundReporting: backgroundReporting,
     );
   }
 
@@ -124,6 +145,49 @@ class FakeStatusSignals implements StatusSignals {
       const StatusReading(batteryPercent: 81, charging: true, networkType: NetworkType.wifi);
 }
 
+class FakeStatusNotice implements StatusNotice {
+  bool allowed = true;
+  bool grantOnRequest = true;
+  bool showing = false;
+  int requests = 0;
+  String? shownFor;
+
+  @override
+  Future<bool> isAllowed() async => allowed;
+
+  @override
+  Future<bool> requestPermission() async {
+    requests++;
+    if (grantOnRequest) allowed = true;
+    return allowed;
+  }
+
+  @override
+  Future<void> show({required String familyName}) async {
+    showing = true;
+    shownFor = familyName;
+  }
+
+  @override
+  Future<void> hide() async => showing = false;
+}
+
+class FakeBackgroundScheduler implements BackgroundScheduler {
+  Duration? scheduledEvery;
+  int cancels = 0;
+
+  bool get scheduled => scheduledEvery != null;
+
+  @override
+  Future<void> schedule(Duration every) async => scheduledEvery = every;
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    scheduledEvery = null;
+  }
+}
+
 class FakeDeviceInfo implements DeviceInfoSource {
   @override
   Future<DeviceDescription> describe() async => const DeviceDescription(model: 'Google Pixel 9', appVersion: '0.1.0');
@@ -136,19 +200,16 @@ Future<InMemoryKeyValueStore> pumpChild(
   FakeDeviceApi api, {
   bool paired = false,
   bool settle = true,
+  FakeStatusNotice? notice,
+  FakeBackgroundScheduler? scheduler,
+  InMemoryKeyValueStore? store,
 }) async {
   tester.view.physicalSize = const Size(1236, 2745);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  final store = InMemoryKeyValueStore();
+  store ??= InMemoryKeyValueStore();
   if (paired) {
-    store.values[_sessionKey] = jsonEncode({
-      'deviceId': 'd-1',
-      'credential': 'fsd_secret',
-      'familyName': 'The Pereras',
-      'childName': 'Sam',
-      'capabilities': ['DEVICE_STATUS'],
-    });
+    store.values[_sessionKey] = _pairedJson;
   }
   await tester.pumpWidget(
     ProviderScope(
@@ -157,6 +218,8 @@ Future<InMemoryKeyValueStore> pumpChild(
         deviceApiProvider.overrideWithValue(api),
         deviceInfoProvider.overrideWithValue(FakeDeviceInfo()),
         statusSignalsProvider.overrideWithValue(FakeStatusSignals()),
+        statusNoticeProvider.overrideWithValue(notice ?? FakeStatusNotice()),
+        backgroundSchedulerProvider.overrideWithValue(scheduler ?? FakeBackgroundScheduler()),
       ],
       child: const ChildApp(),
     ),
@@ -170,6 +233,14 @@ Future<InMemoryKeyValueStore> pumpChild(
   }
   return store;
 }
+
+final _pairedJson = jsonEncode({
+  'deviceId': 'd-1',
+  'credential': 'fsd_secret',
+  'familyName': 'The Pereras',
+  'childName': 'Sam',
+  'capabilities': ['DEVICE_STATUS'],
+});
 
 void main() {
   testWidgets('enter code -> review request -> agree -> waiting -> linked', (tester) async {
@@ -330,6 +401,160 @@ void main() {
     final api = FakeDeviceApi()..revoked = true;
     final store = await pumpChild(tester, api, paired: true);
     expect(find.textContaining('This phone was unlinked from your family'), findsOneWidget);
+    expect(store.values, isEmpty);
+  });
+
+  group('background check-in', () {
+    late FakeDeviceApi api;
+    late InMemoryKeyValueStore store;
+    late FakeStatusNotice notice;
+    late FakeBackgroundScheduler scheduler;
+
+    setUp(() async {
+      api = FakeDeviceApi()
+        ..status = DeviceStatus.active
+        ..backgroundReporting = true;
+      store = InMemoryKeyValueStore()..values[_sessionKey] = _pairedJson;
+      await BackgroundFlag(store).set(on: true);
+      notice = FakeStatusNotice();
+      scheduler = FakeBackgroundScheduler()..scheduledEvery = const Duration(minutes: 15);
+    });
+
+    Future<CheckInOutcome> run() =>
+        runStatusCheckIn(store: store, api: api, signals: FakeStatusSignals(), notice: notice, scheduler: scheduler);
+
+    test('sends status and keeps the notice showing', () async {
+      expect(await run(), CheckInOutcome.sent);
+      expect(api.sent, hasLength(1));
+      expect(notice.showing, isTrue);
+      expect(notice.shownFor, 'The Pereras');
+      expect(scheduler.scheduled, isTrue);
+    });
+
+    test('stops when the child turned it off', () async {
+      await BackgroundFlag(store).set(on: false);
+      expect(await run(), CheckInOutcome.stopped);
+      expect(api.sent, isEmpty);
+      expect(scheduler.scheduled, isFalse);
+    });
+
+    test('stops and tells the server when notifications were blocked', () async {
+      notice.allowed = false;
+      expect(await run(), CheckInOutcome.stopped);
+      expect(api.sent, isEmpty, reason: 'never shares without the visible notice');
+      expect(api.backgroundCalls, [false]);
+      expect(scheduler.scheduled, isFalse);
+      expect(await BackgroundFlag(store).isOn(), isFalse);
+    });
+
+    test('stops when sharing was paused (409) or the phone was unlinked (401)', () async {
+      api.sendError = const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'paused');
+      expect(await run(), CheckInOutcome.stopped);
+      expect(notice.showing, isFalse);
+      expect(scheduler.scheduled, isFalse);
+
+      await BackgroundFlag(store).set(on: true);
+      scheduler.scheduledEvery = const Duration(minutes: 15);
+      api.sendError = const ApiException(statusCode: 401, code: 'INVALID_DEVICE_CREDENTIAL', message: 'revoked');
+      expect(await run(), CheckInOutcome.stopped);
+      expect(scheduler.scheduled, isFalse);
+    });
+
+    test('a server error keeps the schedule for the next run', () async {
+      api.sendError = const ApiException(statusCode: 503, code: 'UNAVAILABLE', message: 'down');
+      expect(await run(), CheckInOutcome.failed);
+      expect(scheduler.scheduled, isTrue);
+      expect(await BackgroundFlag(store).isOn(), isTrue);
+    });
+  });
+
+  testWidgets('child turns on background sharing: permission dialog, notice, schedule', (tester) async {
+    final api = FakeDeviceApi()..status = DeviceStatus.active;
+    final notice = FakeStatusNotice()..allowed = false;
+    final scheduler = FakeBackgroundScheduler();
+    final store = await pumpChild(tester, api, paired: true, notice: notice, scheduler: scheduler);
+    expect(find.text('Off. Your parent only sees status while this app is open.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('home.shareBackground')));
+    await tester.pumpAndSettle();
+    expect(notice.requests, 1);
+    expect(api.backgroundCalls, [true]);
+    expect(scheduler.scheduledEvery, const Duration(minutes: 15));
+    expect(notice.showing, isTrue);
+    expect(store.values[BackgroundFlag.key], 'on');
+    expect(
+      find.text('On. About every 15 minutes. A notification stays on this phone while this is on.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('home.shareBackground')));
+    await tester.pumpAndSettle();
+    expect(api.backgroundCalls, [true, false]);
+    expect(scheduler.scheduled, isFalse);
+    expect(notice.showing, isFalse);
+    expect(store.values.containsKey(BackgroundFlag.key), isFalse);
+  });
+
+  testWidgets('background sharing stays off when notifications are refused', (tester) async {
+    final api = FakeDeviceApi()..status = DeviceStatus.active;
+    final notice = FakeStatusNotice()
+      ..allowed = false
+      ..grantOnRequest = false;
+    final scheduler = FakeBackgroundScheduler();
+    await pumpChild(tester, api, paired: true, notice: notice, scheduler: scheduler);
+
+    await tester.tap(find.byKey(const Key('home.shareBackground')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Notifications are needed'), findsOneWidget);
+    expect(api.backgroundCalls, isEmpty);
+    expect(scheduler.scheduled, isFalse);
+    expect(tester.widget<Switch>(find.byKey(const Key('home.shareBackground'))).value, isFalse);
+  });
+
+  testWidgets('pausing status sharing also stops background sharing', (tester) async {
+    final api = FakeDeviceApi()
+      ..status = DeviceStatus.active
+      ..backgroundReporting = true;
+    final store = InMemoryKeyValueStore();
+    await BackgroundFlag(store).set(on: true);
+    final notice = FakeStatusNotice()..showing = true;
+    final scheduler = FakeBackgroundScheduler()..scheduledEvery = const Duration(minutes: 15);
+    await pumpChild(tester, api, paired: true, notice: notice, scheduler: scheduler, store: store);
+    expect(find.byKey(const Key('home.shareBackground')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('home.shareStatus')));
+    await tester.pumpAndSettle();
+    expect(scheduler.scheduled, isFalse);
+    expect(notice.showing, isFalse);
+    expect(await BackgroundFlag(store).isOn(), isFalse);
+    expect(api.backgroundReporting, isFalse);
+    expect(find.byKey(const Key('home.shareBackground')), findsNothing);
+  });
+
+  testWidgets('a stale "on" from the server is turned off when the phone has it off', (tester) async {
+    final api = FakeDeviceApi()
+      ..status = DeviceStatus.active
+      ..backgroundReporting = true;
+    await pumpChild(tester, api, paired: true);
+    expect(api.backgroundCalls, [false]);
+  });
+
+  testWidgets('unlinking on the phone cancels background sharing', (tester) async {
+    final api = FakeDeviceApi()
+      ..status = DeviceStatus.active
+      ..backgroundReporting = true;
+    final store = InMemoryKeyValueStore();
+    await BackgroundFlag(store).set(on: true);
+    final notice = FakeStatusNotice()..showing = true;
+    final scheduler = FakeBackgroundScheduler()..scheduledEvery = const Duration(minutes: 15);
+    await pumpChild(tester, api, paired: true, notice: notice, scheduler: scheduler, store: store);
+
+    await tester.tap(find.byKey(const Key('home.unlink')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home.unlink.confirm')));
+    await tester.pumpAndSettle();
+    expect(scheduler.scheduled, isFalse);
+    expect(notice.showing, isFalse);
     expect(store.values, isEmpty);
   });
 }

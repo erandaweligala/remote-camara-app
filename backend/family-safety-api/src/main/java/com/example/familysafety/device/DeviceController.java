@@ -1,6 +1,7 @@
 package com.example.familysafety.device;
 
 import com.example.familysafety.common.security.CurrentActor;
+import com.example.familysafety.device.DeviceDtos.BackgroundReportingRequest;
 import com.example.familysafety.device.DeviceDtos.DeviceResponse;
 import com.example.familysafety.device.DeviceDtos.DeviceStatusResponse;
 import com.example.familysafety.device.DeviceDtos.HeartbeatRequest;
@@ -76,6 +77,14 @@ public class DeviceController {
     @PutMapping("/devices/{deviceId}/sharing")
     public DeviceStatusResponse sharing(@PathVariable UUID deviceId, @Valid @RequestBody SharingRequest req) {
         return reporting.setSharing(CurrentActor.device(), deviceId, req);
+    }
+
+    @Operation(summary = "The child allows or stops status reporting while the app is closed")
+    @SecurityRequirement(name = "deviceCredential")
+    @PutMapping("/devices/{deviceId}/background-reporting")
+    public DeviceStatusResponse backgroundReporting(@PathVariable UUID deviceId,
+                                                    @Valid @RequestBody BackgroundReportingRequest req) {
+        return reporting.setBackgroundReporting(CurrentActor.device(), deviceId, req.enabled());
     }
 
     @SecurityRequirement(name = "parentJwt")

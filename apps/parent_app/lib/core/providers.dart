@@ -5,9 +5,13 @@ import '../features/auth/auth_controller.dart';
 import 'auth_interceptor.dart';
 import 'live_events.dart';
 import 'parent_api.dart';
+import 'push/push_messaging.dart';
 import 'token_store.dart';
 
 final apiConfigProvider = Provider<ApiConfig>((ref) => ApiConfig.fromEnvironment());
+
+/// Replaced in main() with the Firebase channel when the build is configured for alerts.
+final pushMessagingProvider = Provider<PushMessaging>((ref) => const DisabledPushMessaging());
 
 final keyValueStoreProvider = Provider<KeyValueStore>((ref) => SecureKeyValueStore());
 

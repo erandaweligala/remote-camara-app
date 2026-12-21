@@ -7,6 +7,7 @@ import com.example.familysafety.device.DeviceDtos.DeviceResponse;
 import com.example.familysafety.device.DeviceDtos.DeviceStatusResponse;
 import com.example.familysafety.device.DeviceDtos.NetworkView;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -28,7 +29,9 @@ public class DeviceStatusAssembler {
 
     public DeviceStatusResponse status(Device d) {
         boolean sharing = d.getStatus() == Device.Status.ACTIVE && d.isSharing(Capability.DEVICE_STATUS);
-        boolean online = sharing && isOnline(d);
+        Instant now = clock.instant();
+        boolean online = sharing && d.isOnline() && heardWithin(d, windowFor(d), now);
+        boolean live = online && heardWithin(d, presence.offlineAfter(), now);
         BatteryView battery = null;
         NetworkView network = null;
         if (sharing && d.getTelemetryRecordedAt() != null) {
@@ -40,14 +43,19 @@ public class DeviceStatusAssembler {
                 .sorted()
                 .map(c -> new CapabilityView(c, state(d, c, online)))
                 .toList();
-        return new DeviceStatusResponse(d.getId(), online, d.getLastSeenAt(), battery, network, capabilities,
-                presence.heartbeatInterval().toSeconds(), presence.offlineAfter().toSeconds());
+        return new DeviceStatusResponse(d.getId(), online, live, d.isBackgroundReporting(), d.getLastSeenAt(),
+                battery, network, capabilities, presence.heartbeatInterval().toSeconds(),
+                windowFor(d).toSeconds(), presence.backgroundInterval().toSeconds());
     }
 
-    private boolean isOnline(Device d) {
+    /** Silence tolerated before the device counts as offline: longer when it reports in the background. */
+    public Duration windowFor(Device d) {
+        return d.isBackgroundReporting() ? presence.backgroundOfflineAfter() : presence.offlineAfter();
+    }
+
+    private static boolean heardWithin(Device d, Duration window, Instant now) {
         Instant lastSeen = d.getLastSeenAt();
-        return d.isOnline() && lastSeen != null
-                && lastSeen.isAfter(clock.instant().minus(presence.offlineAfter()));
+        return lastSeen != null && lastSeen.isAfter(now.minus(window));
     }
 
     private static CapabilityState state(Device d, Capability c, boolean online) {

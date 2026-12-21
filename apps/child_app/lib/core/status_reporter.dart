@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fs_core/fs_core.dart';
 
+import 'background/background_reporting.dart';
 import 'child_session.dart';
 import 'providers.dart';
 import 'status_signals.dart';
@@ -91,7 +92,10 @@ class StatusReporter extends Notifier<ReporterState> {
     if (session == null) return;
     state = state.copyWith(busy: true);
     try {
-      if (!share) stop();
+      if (!share) {
+        stop();
+        await ref.read(backgroundReportingProvider.notifier).stopLocally(); // a pause stops everything
+      }
       final status = await ref
           .read(deviceApiProvider)
           .setSharing(session.deviceId, session.credential, Capability.deviceStatus, paused: !share);

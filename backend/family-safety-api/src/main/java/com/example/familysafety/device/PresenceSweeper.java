@@ -37,14 +37,19 @@ public class PresenceSweeper {
     /** @return how many devices went offline. */
     @Transactional
     public int markSilentDevicesOffline() {
-        Instant cutoff = clock.instant().minus(presence.offlineAfter());
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "UPDATE devices SET online = false WHERE online AND last_seen_at < ? RETURNING id, family_id, "
-                        + "last_seen_at", Timestamp.from(cutoff));
+        Instant now = clock.instant();
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                UPDATE devices SET online = false
+                WHERE online
+                  AND last_seen_at < CASE WHEN background_reporting THEN CAST(? AS timestamptz) ELSE CAST(? AS timestamptz) END
+                RETURNING id, family_id, last_seen_at, background_reporting
+                """, Timestamp.from(now.minus(presence.backgroundOfflineAfter())),
+                Timestamp.from(now.minus(presence.offlineAfter())));
         for (Map<String, Object> row : rows) {
             Instant lastSeen = ((Timestamp) row.get("last_seen_at")).toInstant();
             events.publish(FamilyEvent.Type.DEVICE_OFFLINE, (UUID) row.get("family_id"), (UUID) row.get("id"),
-                    Map.of("lastSeenAt", lastSeen.toString()));
+                    Map.of("lastSeenAt", lastSeen.toString(),
+                            "backgroundReporting", row.get("background_reporting")));
         }
         return rows.size();
     }

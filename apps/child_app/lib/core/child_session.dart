@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fs_core/fs_core.dart';
 
+import 'background/background_flag.dart';
 import 'providers.dart';
 
 /// What this device remembers after pairing. The credential lives only in secure storage.
@@ -41,7 +42,8 @@ class PairedDevice {
 final childSessionProvider = AsyncNotifierProvider<ChildSession, PairedDevice?>(ChildSession.new);
 
 class ChildSession extends AsyncNotifier<PairedDevice?> {
-  static const _key = 'child.pairedDevice';
+  static const storageKey = 'child.pairedDevice';
+  static const _key = storageKey;
 
   /// Set when the backend reports this device was unlinked, so the welcome screen can explain why.
   bool wasUnlinkedRemotely = false;
@@ -96,6 +98,14 @@ class ChildSession extends AsyncNotifier<PairedDevice?> {
   }
 
   Future<void> _clear() async {
+    // An unlinked phone shares nothing: stop background check-ins and remove the notice too.
+    try {
+      await ref.read(backgroundSchedulerProvider).cancel();
+      await ref.read(statusNoticeProvider).hide();
+    } on Object {
+      // Plugins can be unavailable (tests, other platforms); the background job also stops itself.
+    }
+    await ref.read(keyValueStoreProvider).delete(BackgroundFlag.key);
     await ref.read(keyValueStoreProvider).delete(_key);
     state = const AsyncData(null);
   }

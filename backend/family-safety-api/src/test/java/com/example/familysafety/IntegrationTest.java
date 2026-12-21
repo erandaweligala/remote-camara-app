@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.UUID;
 import com.example.familysafety.support.CapturingEmailSender;
+import com.example.familysafety.support.CapturingPushSender;
 import com.example.familysafety.support.MutableClock;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +55,9 @@ public abstract class IntegrationTest {
     protected MutableClock clock;
 
     @Autowired
+    protected CapturingPushSender push;
+
+    @Autowired
     private StringRedisTemplate redis;
 
     /** Rate-limit windows outlive a test (and a test run); start each test from empty counters in the test DB. */
@@ -71,6 +75,12 @@ public abstract class IntegrationTest {
         @Primary
         CapturingEmailSender capturingEmailSender() {
             return new CapturingEmailSender();
+        }
+
+        @Bean
+        @Primary
+        CapturingPushSender capturingPushSender() {
+            return new CapturingPushSender();
         }
 
         @Bean

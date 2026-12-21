@@ -23,18 +23,24 @@ public final class DeviceDtos {
     public record NetworkView(Device.NetworkType type, Instant recordedAt) { }
 
     /**
-     * What is known about a device right now. {@code online} is false once the device has not been heard from
-     * for {@code offlineAfterSeconds}, even before the background sweep runs, so stale data is never "live".
+     * What is known about a device right now. {@code live}: heard from within the foreground window (3 min), so
+     * it may be shown as "Online". {@code online}: heard from within the window expected for its reporting mode
+     * (longer when the child allowed background reporting), so it is checking in as expected. Both are computed
+     * from the last contact, even before the sweep runs, so stale data is never shown as live.
+     * {@code offlineAfterSeconds} is the window that applies to this device.
      */
     public record DeviceStatusResponse(
             UUID deviceId,
             boolean online,
+            boolean live,
+            boolean backgroundReporting,
             Instant lastSeenAt,
             BatteryView battery,
             NetworkView network,
             List<CapabilityView> capabilities,
             long heartbeatIntervalSeconds,
-            long offlineAfterSeconds) {
+            long offlineAfterSeconds,
+            long backgroundIntervalSeconds) {
     }
 
     public record DeviceResponse(
@@ -51,6 +57,8 @@ public final class DeviceDtos {
             Instant confirmedAt,
             Instant revokedAt,
             boolean online,
+            boolean live,
+            boolean backgroundReporting,
             BatteryView battery,
             NetworkView network,
             List<CapabilityView> capabilities) {
@@ -58,7 +66,8 @@ public final class DeviceDtos {
         static DeviceResponse of(Device d, DeviceStatusResponse s) {
             return new DeviceResponse(d.getId(), d.getFamilyId(), d.getChildProfileId(), d.getPlatform(),
                     d.getDeviceName(), d.getDeviceModel(), d.getAppVersion(), d.getStatus(), d.getLastSeenAt(),
-                    d.getCreatedAt(), d.getConfirmedAt(), d.getRevokedAt(), s.online(), s.battery(), s.network(),
+                    d.getCreatedAt(), d.getConfirmedAt(), d.getRevokedAt(), s.online(), s.live(), s.backgroundReporting(),
+                    s.battery(), s.network(),
                     s.capabilities());
         }
     }
@@ -73,4 +82,6 @@ public final class DeviceDtos {
     }
 
     public record SharingRequest(@NotNull Capability capability, @NotNull Boolean paused) { }
+
+    public record BackgroundReportingRequest(@NotNull Boolean enabled) { }
 }

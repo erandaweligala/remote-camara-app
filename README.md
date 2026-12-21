@@ -12,8 +12,10 @@ infra/docker                      Local Postgres, Redis, Mailpit
 docs/                             Plan, API, architecture, security, runbook
 ```
 
-Status: **milestone 4a** — live device dashboard: battery, network and online/offline status reported by the
-child app while it is open (the child can pause it at any time), pushed to the parent app over WebSocket.
-Earlier: email verification, optional TOTP two-step verification, step-up re-authentication; families, secure QR/code pairing with child consent and parent
+Status: **milestone 4b** — the child can opt in to background status check-ins (about every 15 minutes, always
+with a visible notification on the phone; the parent sees "Checking in", not "Online"), and parents can turn on
+push alerts (sharing paused, phone unlinked, check-ins stopped) once a Firebase project is configured.
+Earlier: live device dashboard over WebSocket with battery, network and online/offline status (the child can
+pause it at any time); email verification, optional TOTP two-step verification, step-up re-authentication; families, secure QR/code pairing with child consent and parent
 confirmation, unlink from either side, audit trail; parent and child Flutter apps for these flows. Device
 features (usage, location, screen sharing) are not implemented yet and the apps say so. See [docs/implementation-plan.md](docs/implementation-plan.md) and [docs/runbook.md](docs/runbook.md).

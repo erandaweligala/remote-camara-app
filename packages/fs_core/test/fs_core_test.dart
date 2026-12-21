@@ -121,6 +121,7 @@ void main() {
       'status': 'ACTIVE',
       'lastSeenAt': (lastSeen ?? now).toIso8601String(),
       'online': online,
+      'live': online,
       'battery': {'percent': 81, 'charging': true, 'recordedAt': now.toIso8601String()},
       'network': {'type': 'WIFI', 'recordedAt': now.toIso8601String()},
       'capabilities': [
@@ -144,6 +145,16 @@ void main() {
       expect(isLive(Device.fromJson(deviceJson()), now: now.add(const Duration(minutes: 1))), isTrue);
       expect(isLive(Device.fromJson(deviceJson()), now: now.add(const Duration(minutes: 4))), isFalse);
       expect(isLive(Device.fromJson(deviceJson(online: false)), now: now), isFalse);
+    });
+
+    test('a background-reporting device between check-ins is "checking in", never online', () {
+      final json = deviceJson(lastSeen: now)
+        ..['live'] = false
+        ..['backgroundReporting'] = true;
+      final d = Device.fromJson(json);
+      expect(presenceOf(d, now: now.add(const Duration(minutes: 20))), Presence.checkingIn);
+      expect(presenceOf(d, now: now.add(const Duration(minutes: 50))), Presence.offline);
+      expect(isLive(d, now: now), isFalse);
     });
 
     test('live status and live events parse', () {

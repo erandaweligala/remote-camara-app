@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fs_core/fs_core.dart';
 
 import '../../core/providers.dart';
+import '../../core/push/push_registration.dart';
 
 /// Signed-in parent, or null when signed out.
 final authControllerProvider = AsyncNotifierProvider<AuthController, Me?>(AuthController.new);
@@ -58,6 +59,8 @@ class AuthController extends AsyncNotifier<Me?> {
   }
 
   Future<void> logout() async {
+    // Stop alerts to this phone while the session can still tell the server.
+    await ref.read(pushRegistrationProvider.notifier).disable();
     final store = ref.read(tokenStoreProvider);
     final refresh = await store.refreshToken();
     if (refresh != null) {

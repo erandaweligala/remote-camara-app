@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/child_session.dart';
 import '../../core/providers.dart';
+import '../../core/background/background_reporting.dart';
 import '../../core/status_reporter.dart';
 
 /// Child home: link status, what is (and is not) being shared, and the unlink control.
@@ -55,6 +56,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         reporter.stop();
       }
     });
+  }
+
+  String? _reconciledFor;
+
+  /// Once per device update: keep background sharing on the phone in line with the server and permissions.
+  void _reconcileBackground(Device? device) {
+    if (device == null) return;
+    final key = '${device.status}/${device.backgroundReporting}/${device.stateOf(Capability.deviceStatus)}';
+    if (key == _reconciledFor) return;
+    _reconciledFor = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ref.read(backgroundReportingProvider.notifier).reconcile(device));
+    });
+  }
+
+  Future<void> _setBackground(bool on) async {
+    final notifier = ref.read(backgroundReportingProvider.notifier);
+    try {
+      if (!on) {
+        await notifier.disable();
+        return;
+      }
+      final result = await notifier.enable();
+      if (result == EnableResult.permissionDenied && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Notifications are needed so this phone always shows when it is sharing. '
+              'Background sharing stays off.',
+            ),
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _setSharing(bool share) async {
@@ -109,6 +146,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final device = ref.watch(selfDeviceProvider);
     _syncPolling(device.value);
     _syncReporter(device.value);
+    _reconcileBackground(device.value);
+    final background = ref.watch(backgroundReportingProvider).value ?? false;
     final reporter = ref.watch(statusReporterProvider);
     if (session == null) return const Scaffold(body: FsLoadingView());
 
@@ -154,7 +193,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       padding: EdgeInsets.only(bottom: 16),
                       child: FsCard(child: Text("Can't reach Family Safety right now. Pull down to try again.")),
                     ),
-                  _SharedCard(session: session, device: device.value, reporter: reporter, onShareChanged: _setSharing),
+                  _SharedCard(
+                    session: session,
+                    device: device.value,
+                    reporter: reporter,
+                    background: background,
+                    onShareChanged: _setSharing,
+                    onBackgroundChanged: _setBackground,
+                  ),
                   const SizedBox(height: 16),
                   FsCard(
                     title: 'Privacy and control',
@@ -189,13 +235,17 @@ class _SharedCard extends StatelessWidget {
     required this.session,
     required this.device,
     required this.reporter,
+    required this.background,
     required this.onShareChanged,
+    required this.onBackgroundChanged,
   });
 
   final PairedDevice session;
   final Device? device;
   final ReporterState reporter;
+  final bool background;
   final ValueChanged<bool> onShareChanged;
+  final ValueChanged<bool> onBackgroundChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -248,6 +298,28 @@ class _SharedCard extends StatelessWidget {
               key: const Key('home.statusDetail'),
               style: const TextStyle(color: FsColors.muted),
             ),
+            if (active && !paused) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(Icons.notifications_active_outlined, color: FsColors.blue),
+                  const SizedBox(width: 12),
+                  const Expanded(child: Text('Also share when the app is closed')),
+                  Switch(
+                    key: const Key('home.shareBackground'),
+                    value: background,
+                    onChanged: reporter.busy ? null : onBackgroundChanged,
+                  ),
+                ],
+              ),
+              Text(
+                background
+                    ? 'On. About every 15 minutes. A notification stays on this phone while this is on.'
+                    : 'Off. Your parent only sees status while this app is open.',
+                key: const Key('home.backgroundDetail'),
+                style: const TextStyle(color: FsColors.muted),
+              ),
+            ],
             const Divider(height: 24),
           ],
           const Row(

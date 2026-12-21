@@ -173,6 +173,45 @@ class DeviceStatusIT extends IntegrationTest {
         assertThat(telemetry.countByDeviceId(device.deviceId())).isZero();
     }
 
+    @Test
+    void backgroundReportingWidensTheCheckInWindowButIsNeverShownAsLive() throws Exception {
+        JsonNode on = background(device.credential(), true, 200);
+        assertThat(on.get("backgroundReporting").asBoolean()).isTrue();
+        assertThat(on.get("offlineAfterSeconds").asLong()).isEqualTo(45 * 60);
+        assertThat(on.get("backgroundIntervalSeconds").asLong()).isEqualTo(15 * 60);
+
+        heartbeat(200);
+        assertThat(status(parent.accessToken()).get("live").asBoolean()).isTrue();
+
+        clock.advance(Duration.ofMinutes(20));
+        JsonNode between = status(parent.accessToken());
+        assertThat(between.get("online").asBoolean()).as("checking in as expected").isTrue();
+        assertThat(between.get("live").asBoolean()).as("but not live").isFalse();
+        sweeper.markSilentDevicesOffline();
+        assertThat(status(parent.accessToken()).get("online").asBoolean()).isTrue();
+
+        clock.advance(Duration.ofMinutes(30));
+        assertThat(status(parent.accessToken()).get("online").asBoolean()).isFalse();
+        assertThat(sweeper.markSilentDevicesOffline()).isGreaterThanOrEqualTo(1);
+
+        JsonNode audit = call(get("/api/v1/families/" + familyId + "/audit-events"), parent.accessToken(), null,
+                200);
+        assertThat(audit.toString()).contains("DEVICE_BACKGROUND_REPORTING_ON");
+    }
+
+    @Test
+    void onlyTheChildControlsBackgroundReportingAndPausingStopsIt() throws Exception {
+        background(parent.accessToken(), true, 403);
+        background(device.credential(), true, 200);
+
+        sharing(device.credential(), "DEVICE_STATUS", true, 200);
+        assertThat(status(parent.accessToken()).get("backgroundReporting").asBoolean()).isFalse();
+
+        assertThat(background(device.credential(), true, 409).get("code").asText())
+                .isEqualTo("CAPABILITY_NOT_SHARED");
+        background(device.credential(), false, 200); // turning it off is always allowed
+    }
+
     private JsonNode heartbeat(int expected) throws Exception {
         return call(post("/api/v1/devices/" + device.deviceId() + "/heartbeat"), device.credential(),
                 Map.of("appVersion", "0.2.0"), expected);
@@ -184,6 +223,11 @@ class DeviceStatusIT extends IntegrationTest {
 
     private JsonNode status(String bearer) throws Exception {
         return call(get("/api/v1/devices/" + device.deviceId() + "/status"), bearer, null, 200);
+    }
+
+    private JsonNode background(String bearer, boolean enabled, int expected) throws Exception {
+        return call(put("/api/v1/devices/" + device.deviceId() + "/background-reporting"), bearer,
+                Map.of("enabled", enabled), expected);
     }
 
     private JsonNode sharing(String bearer, String capability, boolean paused, int expected) throws Exception {

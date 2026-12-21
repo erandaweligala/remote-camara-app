@@ -42,6 +42,10 @@ Errors are RFC 9457 problem documents with a stable `code` field (and `fields` f
 | POST | `/devices/{deviceId}/heartbeat` | that device, confirmed | `{appVersion?}`; 409 `CAPABILITY_NOT_SHARED` while paused |
 | POST | `/devices/{deviceId}/telemetry` | that device, confirmed | `{batteryPercent 0–100, charging, networkType, recordedAt?}`; also a heartbeat |
 | PUT | `/devices/{deviceId}/sharing` | that device only | `{capability, paused}`; the child's pause/resume |
+| PUT | `/devices/{deviceId}/background-reporting` | that device only | `{enabled}`; 409 `CAPABILITY_NOT_SHARED` when status sharing is off/paused |
+| GET | `/me/push` | parent | `{available, registeredInstallations}` |
+| PUT | `/me/push-tokens` | parent | `{token, platform: ANDROID\|IOS}` → 204; idempotent; rate-limited |
+| POST | `/me/push-tokens/unregister` | parent | `{token}` → 204 |
 | DELETE | `/devices/{deviceId}` | parent or that device | unlink + revoke credentials; idempotent |
 
 Error codes added in milestone 3: `EMAIL_NOT_VERIFIED`, `VERIFICATION_CODE_INVALID`, `STEP_UP_REQUIRED`,
@@ -50,6 +54,10 @@ Error codes added in milestone 3: `EMAIL_NOT_VERIFIED`, `VERIFICATION_CODE_INVAL
 Capability states: `AVAILABLE`, `PERMISSION_REQUIRED`, `UNSUPPORTED` (not built yet), `OFFLINE`,
 `PAUSED_BY_CHILD`. Network types: `WIFI`, `CELLULAR`, `ETHERNET`, `NONE`, `OTHER`.
 Added in milestone 4a: `CAPABILITY_NOT_SHARED` (409).
+
+Presence (M4b): `online` = sharing and heard from within the device's window (3 min, or 45 min with background
+reporting); `live` = heard from within 3 min. Clients show `live` as "Online" and an online-but-not-live
+background device as "Checking in".
 
 ## Live updates (`/ws`)
 
@@ -66,7 +74,8 @@ JSON text frames. No credentials in the URL.
 
 Event types: `DEVICE_ONLINE`, `DEVICE_OFFLINE` (`payload.lastSeenAt`), `BATTERY_UPDATED`
 (`batteryPercent`, `charging`, `networkType`, `recordedAt`), `DEVICE_STATUS_CHANGED` (`reason`: `PAIRED`,
-`CONFIRMED`, `UNLINKED`, `SHARING_PAUSED`, `SHARING_RESUMED`). Clients drop duplicate `eventId`s, re-read state
+`CONFIRMED`, `UNLINKED` (`initiatedBy`: `PARENT` or `DEVICE`), `SHARING_PAUSED`, `SHARING_RESUMED`,
+`BACKGROUND_REPORTING_ON`, `BACKGROUND_REPORTING_OFF`). `DEVICE_OFFLINE` also carries `backgroundReporting`. Clients drop duplicate `eventId`s, re-read state
 after every (re)connect, and reconnect with exponential backoff (1 s … 30 s, with jitter). Close codes: 4401
 unauthenticated or token expired, 4400 malformed message.
 

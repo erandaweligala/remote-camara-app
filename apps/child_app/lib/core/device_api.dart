@@ -23,6 +23,9 @@ abstract interface class DeviceApi {
   /// while status sharing is paused.
   Future<DeviceLiveStatus> sendStatus(String deviceId, String credential, StatusReading reading);
 
+  /// The child allows or stops reporting while the app is closed.
+  Future<DeviceLiveStatus> setBackgroundReporting(String deviceId, String credential, {required bool enabled});
+
   /// The child pauses or resumes sharing a capability.
   Future<DeviceLiveStatus> setSharing(
     String deviceId,
@@ -91,6 +94,18 @@ class HttpDeviceApi implements DeviceApi {
       )).data!,
     ),
   );
+
+  @override
+  Future<DeviceLiveStatus> setBackgroundReporting(String deviceId, String credential, {required bool enabled}) =>
+      guardApi(
+        () async => DeviceLiveStatus.fromJson(
+          (await _dio.put<Map<String, dynamic>>(
+            '/devices/$deviceId/background-reporting',
+            options: _auth(credential),
+            data: {'enabled': enabled},
+          )).data!,
+        ),
+      );
 
   @override
   Future<DeviceLiveStatus> setSharing(

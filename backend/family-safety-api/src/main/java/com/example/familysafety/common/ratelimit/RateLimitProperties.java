@@ -11,5 +11,6 @@ public record RateLimitProperties(
         int emailVerificationSendPerHour,
         int mfaVerifyPerMinute,
         int stepUpPerMinute,
-        int deviceReportPerMinute) {
+        int deviceReportPerMinute,
+        int pushTokenPerHour) {
 }

@@ -138,7 +138,27 @@ void main() {
     expect(seen.battery!.percent, 64);
     expect(seen.network!.type, NetworkType.cellular);
 
-    // The child pauses status sharing: the parent sees the pause and no readings.
+    // Background check-ins: the child turns them on, the parent sees the mode.
+    final background = DeviceLiveStatus.fromJson(
+      (await device.put<Map<String, dynamic>>(
+        '/devices/${redeemed.deviceId}/background-reporting',
+        data: {'enabled': true},
+        options: deviceAuth,
+      )).data!,
+    );
+    expect(background.backgroundReporting, isTrue);
+    expect(background.backgroundInterval, const Duration(minutes: 15));
+    expect((await api.getDevice(redeemed.deviceId)).backgroundReporting, isTrue);
+
+    // Alerts: the server says whether push is available; registering is idempotent and reversible.
+    expect((await api.pushStatus()).registeredInstallations, 0);
+    await api.registerPushToken('contract-test-token');
+    await api.registerPushToken('contract-test-token');
+    expect((await api.pushStatus()).registeredInstallations, 1);
+    await api.unregisterPushToken('contract-test-token');
+    expect((await api.pushStatus()).registeredInstallations, 0);
+
+    // The child pauses status sharing: the parent sees the pause and no readings (background stops too).
     await device.put<void>(
       '/devices/${redeemed.deviceId}/sharing',
       data: {'capability': 'DEVICE_STATUS', 'paused': true},
@@ -147,6 +167,7 @@ void main() {
     final paused = await api.getDevice(redeemed.deviceId);
     expect(paused.stateOf(Capability.deviceStatus), CapabilityState.pausedByChild);
     expect(paused.battery, isNull);
+    expect(paused.backgroundReporting, isFalse);
     await sub.cancel();
     await live.dispose();
 

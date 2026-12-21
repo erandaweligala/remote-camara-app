@@ -24,6 +24,7 @@ void main() {
         status: DeviceStatus.active,
         lastSeenAt: seen,
         online: online,
+        live: online,
         battery: state == CapabilityState.pausedByChild
             ? null
             : BatteryReading(percent: 81, charging: true, recordedAt: seen),

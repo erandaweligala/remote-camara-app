@@ -78,6 +78,9 @@ public class Device {
     @Column(nullable = false, insertable = false, updatable = false)
     private boolean online;
 
+    @Column(name = "background_reporting", nullable = false)
+    private boolean backgroundReporting;
+
     @Column(name = "battery_percent", insertable = false, updatable = false)
     private Short batteryPercent;
 
@@ -108,6 +111,15 @@ public class Device {
         this.createdAt = now;
         this.lastSeenAt = now;
         this.consentedCapabilities = new ArrayList<>(consentedCapabilities);
+    }
+
+    /** The child turns reporting while the app is closed on or off. @return true if it changed. */
+    public boolean setBackgroundReporting(boolean enabled) {
+        if (backgroundReporting == enabled) {
+            return false;
+        }
+        backgroundReporting = enabled;
+        return true;
     }
 
     public void reportAppVersion(String version) {
@@ -177,6 +189,7 @@ public class Device {
     public List<Capability> getConsentedCapabilities() { return List.copyOf(consentedCapabilities); }
     public List<Capability> getPausedCapabilities() { return List.copyOf(pausedCapabilities); }
     public boolean isOnline() { return online; }
+    public boolean isBackgroundReporting() { return backgroundReporting; }
     public Short getBatteryPercent() { return batteryPercent; }
     public Boolean getCharging() { return charging; }
     public NetworkType getNetworkType() { return networkType; }

@@ -37,6 +37,23 @@ abstract interface class ParentApi {
     String childProfileId,
     List<Capability> capabilities,
   );
+
+  Future<PushStatus> pushStatus();
+  Future<void> registerPushToken(String token, {String platform = 'ANDROID'});
+  Future<void> unregisterPushToken(String token);
+}
+
+/// Whether the server can send alerts, and on how many of the parent's installations they are on.
+class PushStatus {
+  const PushStatus({required this.available, required this.registeredInstallations});
+
+  factory PushStatus.fromJson(Map<String, dynamic> json) => PushStatus(
+    available: json['available'] as bool? ?? false,
+    registeredInstallations: (json['registeredInstallations'] as num?)?.toInt() ?? 0,
+  );
+
+  final bool available;
+  final int registeredInstallations;
 }
 
 class HttpParentApi implements ParentApi {
@@ -137,4 +154,15 @@ class HttpParentApi implements ParentApi {
       'capabilities': capabilities.map((c) => c.wireName).toList(),
     }),
   );
+
+  @override
+  Future<PushStatus> pushStatus() async => PushStatus.fromJson(await _get<Map<String, dynamic>>('/me/push'));
+
+  @override
+  Future<void> registerPushToken(String token, {String platform = 'ANDROID'}) =>
+      guardApi(() => _dio.put<void>('/me/push-tokens', data: {'token': token, 'platform': platform}));
+
+  @override
+  Future<void> unregisterPushToken(String token) =>
+      guardApi(() => _dio.post<void>('/me/push-tokens/unregister', data: {'token': token}));
 }

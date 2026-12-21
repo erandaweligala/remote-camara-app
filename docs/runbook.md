@@ -35,6 +35,23 @@ cd apps/child_app  && flutter run --dart-define=API_BASE_URL=http://10.0.2.2:808
   `familysafety.realtime.relay.failed` (events delivered only locally because Redis was unavailable).
 - Behind a load balancer, `/ws` needs WebSocket upgrade support and an idle timeout above 60 s.
 
+## Background check-ins and alerts (M4b)
+
+- Presence: `familysafety.presence.background-interval` (PT15M), `background-offline-after` (PT45M).
+- Server push: set `FCM_PROJECT_ID` and `FCM_CREDENTIALS_FILE` (path to a Firebase service-account JSON with
+  the *Firebase Cloud Messaging API* enabled; keep it in the secret store, never in the repository). Without both,
+  push is disabled and `GET /me/push` reports `available: false`.
+- Parent app alerts need a Firebase Android app for the parent package, passed at build time:
+
+  ```bash
+  flutter build apk --dart-define=API_BASE_URL=… --dart-define=FIREBASE_API_KEY=… \
+    --dart-define=FIREBASE_APP_ID=… --dart-define=FIREBASE_MESSAGING_SENDER_ID=… --dart-define=FIREBASE_PROJECT_ID=…
+  ```
+
+  Without them the app shows "Alerts are not set up in this build".
+- The child app's background job is an Android WorkManager periodic task (`family_safety.status_check_in`,
+  network required). Android may defer it under Doze or battery saver; that is expected.
+
 ## Tests
 
 `mvn verify` runs unit tests (`*Test`) and integration tests (`*IT`). Integration tests need PostgreSQL
@@ -47,4 +64,4 @@ database 1 so their rate-limit counters do not affect a dev server on database 0
 Required: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `JWT_SECRET` (≥ 32 bytes),
 `DATA_ENCRYPTION_KEY` (base64 of exactly 32 random bytes: `openssl rand -base64 32`; losing it makes enrolled
 TOTP secrets unreadable), `MAIL_HOST`, `MAIL_PORT`, `MAIL_STARTTLS` (default true), `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`,
-`SPRING_PROFILES_ACTIVE=prod` (JSON logs). See `backend/family-safety-api/.env.example`.
+`SPRING_PROFILES_ACTIVE=prod` (JSON logs). Optional: `FCM_PROJECT_ID`, `FCM_CREDENTIALS_FILE` (push alerts). See `backend/family-safety-api/.env.example`.

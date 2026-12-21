@@ -118,7 +118,8 @@ public class DeviceService implements DeviceCredentialVerifier {
                     byParent ? ((CurrentActor.Parent) actor).userId() : device.getId(),
                     device.getFamilyId(), device.getId(), AuditEventType.DEVICE_UNLINKED,
                     Map.of("initiatedBy", byParent ? "PARENT" : "DEVICE"));
-            statusChanged(device, "UNLINKED");
+            events.publish(FamilyEvent.Type.DEVICE_STATUS_CHANGED, device.getFamilyId(), device.getId(),
+                    Map.of("reason", "UNLINKED", "initiatedBy", byParent ? "PARENT" : "DEVICE"));
         }
     }
 

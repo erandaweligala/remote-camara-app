@@ -10,6 +10,7 @@ import 'package:parent_app/app.dart';
 import 'package:parent_app/core/live_events.dart';
 import 'package:parent_app/core/parent_api.dart';
 import 'package:parent_app/core/providers.dart';
+import 'package:parent_app/core/push/push_messaging.dart';
 
 /// In-memory backend for widget tests. Does not pretend to be a device capability.
 class FakeParentApi implements ParentApi {
@@ -126,6 +127,24 @@ class FakeParentApi implements ParentApi {
   @override
   Future<void> logout(String refreshToken) async {}
 
+  bool pushAvailable = true;
+  final pushTokens = <String>{};
+
+  @override
+  Future<PushStatus> pushStatus() async =>
+      PushStatus(available: pushAvailable, registeredInstallations: pushTokens.length);
+
+  @override
+  Future<void> registerPushToken(String token, {String platform = 'ANDROID'}) async {
+    if (!pushAvailable) {
+      throw const ApiException(statusCode: 409, code: 'PUSH_UNAVAILABLE', message: 'Alerts are not available');
+    }
+    pushTokens.add(token);
+  }
+
+  @override
+  Future<void> unregisterPushToken(String token) async => pushTokens.remove(token);
+
   @override
   Future<Me> me() async =>
       Me(id: 'u1', email: 'p@example.com', displayName: 'Pat', emailVerified: emailVerified, mfaEnabled: mfaEnabled);
@@ -223,6 +242,8 @@ Device copyDevice(
   DateTime? confirmedAt,
   DateTime? lastSeenAt,
   bool? online,
+  bool? live,
+  bool? backgroundReporting,
   BatteryReading? battery,
   NetworkReading? network,
   List<CapabilityStatus>? capabilities,
@@ -240,6 +261,8 @@ Device copyDevice(
   createdAt: d.createdAt,
   confirmedAt: confirmedAt ?? d.confirmedAt,
   online: online ?? d.online,
+  live: live ?? online ?? d.live,
+  backgroundReporting: backgroundReporting ?? d.backgroundReporting,
   battery: clearReadings ? null : battery ?? d.battery,
   network: clearReadings ? null : network ?? d.network,
   capabilities: capabilities ?? d.capabilities,
@@ -332,12 +355,40 @@ Device pendingDevice({required String familyId, required String childId, String 
   lastSeenAt: clock.now(),
 );
 
+class FakePushMessaging implements PushMessaging {
+  FakePushMessaging({this.supported = true});
+
+  @override
+  final bool supported;
+  bool grant = true;
+  int permissionRequests = 0;
+  String current = 'fcm-token-1';
+  bool deleted = false;
+  final refreshes = StreamController<String>.broadcast();
+
+  @override
+  Future<bool> requestPermission() async {
+    permissionRequests++;
+    return grant;
+  }
+
+  @override
+  Future<String?> token() async => current;
+
+  @override
+  Stream<String> get tokenRefreshes => refreshes.stream;
+
+  @override
+  Future<void> deleteToken() async => deleted = true;
+}
+
 /// Pumps the real app wired to [api]. [signedIn] pre-populates a stored session.
 Future<InMemoryKeyValueStore> pumpApp(
   WidgetTester tester,
   FakeParentApi api, {
   bool signedIn = false,
   FakeLiveServer? live,
+  PushMessaging push = const DisabledPushMessaging(),
 }) async {
   final server = live ?? FakeLiveServer();
   // Phone-sized viewport (412x915 logical), like a typical Android handset.
@@ -355,6 +406,7 @@ Future<InMemoryKeyValueStore> pumpApp(
         keyValueStoreProvider.overrideWithValue(store),
         parentApiProvider.overrideWithValue(api),
         liveSocketConnectorProvider.overrideWithValue(server.connect),
+        pushMessagingProvider.overrideWithValue(push),
       ],
       child: const ParentApp(),
     ),

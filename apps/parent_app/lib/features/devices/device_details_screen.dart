@@ -92,6 +92,12 @@ class DeviceDetailsScreen extends ConsumerWidget {
                               value: lastSeenText(d, now: now),
                               icon: Icons.sync,
                             ),
+                            FsInfoRow(
+                              key: const Key('device.reporting'),
+                              label: 'Updates',
+                              value: reportingModeText(d),
+                              icon: d.backgroundReporting ? Icons.schedule : Icons.phone_android,
+                            ),
                           ],
                         ),
                       ),

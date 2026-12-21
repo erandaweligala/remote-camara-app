@@ -126,7 +126,10 @@ void main() {
     expect(find.text('Last seen 2 h ago'), findsWidgets);
     expect(find.text('No reading yet'), findsNWidgets(2));
     expect(find.text('Not requested'), findsNWidgets(Capability.values.length - 1));
+    expect(find.text('Only while the app is open on the phone'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('device.unlink')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('device.unlink')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('device.unlink.confirm')));

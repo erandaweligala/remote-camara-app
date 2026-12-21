@@ -96,6 +96,7 @@ public class DeviceReportingService {
         }
         if (device.setPaused(req.capability(), req.paused())) {
             if (req.capability() == Capability.DEVICE_STATUS && req.paused()) {
+                device.setBackgroundReporting(false); // pausing stops everything, including background check-ins
                 devices.clearStatus(deviceId);
             }
             audit.record(ActorType.DEVICE, deviceId, device.getFamilyId(), deviceId,
@@ -104,6 +105,26 @@ public class DeviceReportingService {
             events.publish(FamilyEvent.Type.DEVICE_STATUS_CHANGED, device.getFamilyId(), deviceId,
                     Map.of("reason", req.paused() ? "SHARING_PAUSED" : "SHARING_RESUMED",
                             "capability", req.capability().name()));
+        }
+        return reload(deviceId);
+    }
+
+    /**
+     * The child allows (or stops) reporting while the app is closed. The phone shows a notification for as long
+     * as it is on; the parent sees which mode applies so a gap between check-ins is not mistaken for a fault.
+     */
+    @Transactional
+    public DeviceStatusResponse setBackgroundReporting(DevicePrincipal principal, UUID deviceId, boolean enabled) {
+        Device device = loadOwnDevice(principal, deviceId);
+        if (enabled && !device.isSharing(Capability.DEVICE_STATUS)) {
+            throw new ApiException(ErrorCode.CAPABILITY_NOT_SHARED, "Device status sharing is off on this device");
+        }
+        if (device.setBackgroundReporting(enabled)) {
+            audit.record(ActorType.DEVICE, deviceId, device.getFamilyId(), deviceId,
+                    enabled ? AuditEventType.DEVICE_BACKGROUND_REPORTING_ON
+                            : AuditEventType.DEVICE_BACKGROUND_REPORTING_OFF, Map.of());
+            events.publish(FamilyEvent.Type.DEVICE_STATUS_CHANGED, device.getFamilyId(), deviceId,
+                    Map.of("reason", enabled ? "BACKGROUND_REPORTING_ON" : "BACKGROUND_REPORTING_OFF"));
         }
         return reload(deviceId);
     }

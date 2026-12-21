@@ -38,6 +38,14 @@
   go only to sockets subscribed to that family; 8 KB message limit; a socket is bound to one parent.
   Payloads carry no names or precise data beyond battery/network.
 
+- Background reporting (M4b): only on the child's explicit action, only while the phone can show the ongoing
+  notification (Android's permission dialog is used, never bypassed); stops on pause, unlink, revoked credential
+  or blocked notifications. The parent cannot turn it on.
+- Push (M4b): FCM tokens encrypted at rest (`DATA_ENCRYPTION_KEY`), looked up by SHA-256 hash, never logged;
+  removed on sign-out and when FCM reports them unregistered. Alert texts contain the device name only, no
+  readings. The FCM service-account key is read from a file path (`FCM_CREDENTIALS_FILE`) and never committed;
+  Firebase client settings come from build-time dart-defines, not from files in the repository.
+
 ## Not yet implemented (tracked in the plan)
 
 New-parent-access alerts, credential rotation, pending-device expiry, `DATA_ENCRYPTION_KEY` rotation (values are
