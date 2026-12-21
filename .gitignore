@@ -1,0 +1,18 @@
+# Build outputs
+target/
+build/
+.dart_tool/
+.flutter-plugins*
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist

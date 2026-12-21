@@ -1,0 +1,114 @@
+package com.example.familysafety;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+import java.util.UUID;
+import org.flywaydb.core.Flyway;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/**
+ * Base for integration tests: real PostgreSQL (schema rebuilt by Flyway once per context) and Redis.
+ * Connection settings come from application-test.yml / TEST_DB_URL; CI provides both as services.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+public abstract class IntegrationTest {
+
+    protected static final String PASSWORD = "correct-horse-battery";
+
+    @Autowired
+    protected MockMvc mvc;
+
+    @Autowired
+    protected ObjectMapper json;
+
+    @TestConfiguration
+    static class CleanSchema {
+        @Bean
+        FlywayMigrationStrategy cleanMigrate() {
+            return (Flyway flyway) -> {
+                flyway.clean();
+                flyway.migrate();
+            };
+        }
+    }
+
+    protected record Parent(UUID userId, String email, String accessToken, String refreshToken) { }
+
+    protected record PairedDevice(UUID deviceId, String credential) { }
+
+    protected Parent registerParent() throws Exception {
+        String email = "parent-" + UUID.randomUUID() + "@example.test";
+        JsonNode body = call(post("/api/v1/auth/register"), null,
+                Map.of("email", email, "password", PASSWORD, "displayName", "Parent"), 201);
+        String access = body.get("accessToken").asText();
+        JsonNode me = call(get("/api/v1/me"), access, null, 200);
+        return new Parent(UUID.fromString(me.get("id").asText()), email, access, body.get("refreshToken").asText());
+    }
+
+    protected UUID createFamily(Parent p) throws Exception {
+        return id(call(post("/api/v1/families"), p.accessToken(), Map.of("name", "The Testers"), 201));
+    }
+
+    protected UUID createChild(Parent p, UUID familyId) throws Exception {
+        return id(call(post("/api/v1/families/" + familyId + "/children"), p.accessToken(),
+                Map.of("displayName", "Sam"), 201));
+    }
+
+    protected String createPairingCode(Parent p, UUID familyId, UUID childId) throws Exception {
+        return call(post("/api/v1/families/" + familyId + "/pairing-requests"), p.accessToken(),
+                Map.of("childProfileId", childId.toString()), 201).get("pairingCode").asText();
+    }
+
+    protected JsonNode redeem(String code) throws Exception {
+        return call(post("/api/v1/devices/pair"), null, Map.of("pairingCode", code, "platform", "ANDROID",
+                "deviceName", "Sam's phone", "deviceModel", "Pixel", "appVersion", "0.1.0"), 201);
+    }
+
+    /** Family + child + redeemed and parent-confirmed device. */
+    protected PairedDevice pairConfirmedDevice(Parent p, UUID familyId) throws Exception {
+        UUID child = createChild(p, familyId);
+        JsonNode redeemed = redeem(createPairingCode(p, familyId, child));
+        UUID deviceId = UUID.fromString(redeemed.get("deviceId").asText());
+        call(post("/api/v1/devices/" + deviceId + "/confirm"), p.accessToken(), null, 200);
+        return new PairedDevice(deviceId, redeemed.get("deviceCredential").asText());
+    }
+
+    protected JsonNode call(MockHttpServletRequestBuilder req, String bearer, Object body, int expectedStatus)
+            throws Exception {
+        if (bearer != null) {
+            req.header("Authorization", "Bearer " + bearer);
+        }
+        if (body != null) {
+            req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        }
+        ResultActions result = mvc.perform(req).andExpect(status().is(expectedStatus));
+        String content = result.andReturn().getResponse().getContentAsString();
+        return content.isBlank() ? json.nullNode() : json.readTree(content);
+    }
+
+    protected static UUID id(JsonNode node) {
+        return UUID.fromString(node.get("id").asText());
+    }
+
+    protected static MockHttpServletRequestBuilder del(String path) {
+        return delete(path);
+    }
+}

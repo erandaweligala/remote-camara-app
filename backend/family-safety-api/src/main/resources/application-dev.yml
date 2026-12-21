@@ -1,0 +1,7 @@
+# Local development only. Never use these values outside a developer machine.
+spring:
+  datasource:
+    password: ${DB_PASSWORD:familysafety}
+familysafety:
+  security:
+    jwt-secret: ${JWT_SECRET:dev-only-insecure-secret-change-me-0123456789}

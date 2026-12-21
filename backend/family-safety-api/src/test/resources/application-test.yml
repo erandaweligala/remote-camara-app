@@ -1,0 +1,15 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/familysafety_test}
+    username: ${TEST_DB_USERNAME:familysafety}
+    password: ${TEST_DB_PASSWORD:familysafety}
+  flyway:
+    clean-disabled: false
+familysafety:
+  security:
+    jwt-secret: test-only-secret-0123456789-abcdefghijklmnop
+  rate-limit:
+    login-per-minute: 5
+    register-per-hour: 10000
+    pairing-create-per-hour: 10000
+    pairing-redeem-per-minute: 10000
