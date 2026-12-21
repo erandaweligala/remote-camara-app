@@ -10,5 +10,6 @@ public record RateLimitProperties(
         int pairingRedeemPerMinute,
         int emailVerificationSendPerHour,
         int mfaVerifyPerMinute,
-        int stepUpPerMinute) {
+        int stepUpPerMinute,
+        int deviceReportPerMinute) {
 }

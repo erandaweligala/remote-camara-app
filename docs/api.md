@@ -37,11 +37,38 @@ Errors are RFC 9457 problem documents with a stable `code` field (and `fields` f
 | POST | `/pairing/preview` | public | `{pairingCode}` → family/child/capabilities; does not consume |
 | POST | `/devices/pair` | public | `{pairingCode, platform, deviceName, deviceModel?, appVersion?}` → credential shown once |
 | POST | `/devices/{deviceId}/confirm` | parent | `PENDING_CONFIRMATION` → `ACTIVE` |
-| GET | `/devices/{deviceId}` | parent or that device | |
+| GET | `/devices/{deviceId}` | parent or that device | includes `online`, `battery`, `network`, `capabilities` |
+| GET | `/devices/{deviceId}/status` | parent or that device | `online`, `lastSeenAt`, `battery`, `network`, capability states, intervals |
+| POST | `/devices/{deviceId}/heartbeat` | that device, confirmed | `{appVersion?}`; 409 `CAPABILITY_NOT_SHARED` while paused |
+| POST | `/devices/{deviceId}/telemetry` | that device, confirmed | `{batteryPercent 0–100, charging, networkType, recordedAt?}`; also a heartbeat |
+| PUT | `/devices/{deviceId}/sharing` | that device only | `{capability, paused}`; the child's pause/resume |
 | DELETE | `/devices/{deviceId}` | parent or that device | unlink + revoke credentials; idempotent |
 
 Error codes added in milestone 3: `EMAIL_NOT_VERIFIED`, `VERIFICATION_CODE_INVALID`, `STEP_UP_REQUIRED`,
 `MFA_CHALLENGE_INVALID`, `MFA_CODE_INVALID`, `MFA_ALREADY_ENABLED`, `MFA_NOT_ENABLED`, `MFA_SETUP_NOT_STARTED`.
+
+Capability states: `AVAILABLE`, `PERMISSION_REQUIRED`, `UNSUPPORTED` (not built yet), `OFFLINE`,
+`PAUSED_BY_CHILD`. Network types: `WIFI`, `CELLULAR`, `ETHERNET`, `NONE`, `OTHER`.
+Added in milestone 4a: `CAPABILITY_NOT_SHARED` (409).
+
+## Live updates (`/ws`)
+
+JSON text frames. No credentials in the URL.
+
+```text
+→ {"type":"AUTH","accessToken":"<parent JWT>"}     first, within 10 s; send again before expiry to extend
+← {"type":"AUTH_OK","expiresAt":"…"}               otherwise closed with 4401
+→ {"type":"SUBSCRIBE","familyId":"…"}              guardian of that family only
+← {"type":"SUBSCRIBED","familyId":"…"} | {"type":"ERROR","code":"NOT_FOUND"}
+→ {"type":"PING"}  ← {"type":"PONG"}               every 30 s; idle sockets close after 2 min
+← {"eventId","type","occurredAt","familyId","deviceId","payload"}
+```
+
+Event types: `DEVICE_ONLINE`, `DEVICE_OFFLINE` (`payload.lastSeenAt`), `BATTERY_UPDATED`
+(`batteryPercent`, `charging`, `networkType`, `recordedAt`), `DEVICE_STATUS_CHANGED` (`reason`: `PAIRED`,
+`CONFIRMED`, `UNLINKED`, `SHARING_PAUSED`, `SHARING_RESUMED`). Clients drop duplicate `eventId`s, re-read state
+after every (re)connect, and reconnect with exponential backoff (1 s … 30 s, with jitter). Close codes: 4401
+unauthenticated or token expired, 4400 malformed message.
 
 ## Pairing sequence
 

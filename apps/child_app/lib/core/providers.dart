@@ -4,6 +4,7 @@ import 'package:fs_core/fs_core.dart';
 import 'child_session.dart';
 import 'device_api.dart';
 import 'device_info.dart';
+import 'status_signals.dart';
 
 final apiConfigProvider = Provider<ApiConfig>((ref) => ApiConfig.fromEnvironment());
 
@@ -12,6 +13,8 @@ final keyValueStoreProvider = Provider<KeyValueStore>((ref) => SecureKeyValueSto
 final deviceApiProvider = Provider<DeviceApi>((ref) => HttpDeviceApi(createDio(ref.watch(apiConfigProvider))));
 
 final deviceInfoProvider = Provider<DeviceInfoSource>((ref) => PlatformDeviceInfoSource());
+
+final statusSignalsProvider = Provider<StatusSignals>((ref) => PlatformStatusSignals());
 
 /// This device's server-side record. A 401 means a parent unlinked it.
 final selfDeviceProvider = FutureProvider<Device?>((ref) async {

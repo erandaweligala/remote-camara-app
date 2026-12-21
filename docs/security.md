@@ -30,6 +30,14 @@
 - Audit events for email verification, MFA enabled/disabled, recovery codes regenerated/used, step-up.
   Codes, secrets and tokens never appear in audit metadata or logs.
 
+- Device status (M4a): only the confirmed device itself can report, only for capabilities the child agreed to,
+  and never while the child has paused sharing; the parent cannot override a pause. Pausing clears the
+  parent-visible snapshot. Readings are range-checked and rate-limited per device.
+- WebSocket (M4a): access token sent as the first message, never in the URL; 10 s auth deadline; closed at token
+  expiry; guardian check per subscription (same 404-style answer for "not yours" and "does not exist"); events
+  go only to sockets subscribed to that family; 8 KB message limit; a socket is bound to one parent.
+  Payloads carry no names or precise data beyond battery/network.
+
 ## Not yet implemented (tracked in the plan)
 
 New-parent-access alerts, credential rotation, pending-device expiry, `DATA_ENCRYPTION_KEY` rotation (values are

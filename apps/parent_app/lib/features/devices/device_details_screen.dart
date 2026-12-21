@@ -53,13 +53,16 @@ class DeviceDetailsScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(deviceProvider(deviceId)),
         ),
         data: (d) {
-          final badge = deviceStatusBadge(d);
+          final now = ref.watch(clockTickProvider).value ?? DateTime.now();
+          final badge = deviceStatusBadge(d, now: now);
+          final battery = batteryText(d, now: now);
+          final network = networkText(d, now: now);
           return ListView(
             padding: EdgeInsets.zero,
             children: [
               FsBlueHeader(
                 title: d.deviceName,
-                subtitle: lastSeenText(d),
+                subtitle: lastSeenText(d, now: now),
                 child: FsStatusPill(label: badge.label, color: badge.color, onDark: true),
               ),
               Padding(
@@ -67,6 +70,33 @@ class DeviceDetailsScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (d.status == DeviceStatus.active) ...[
+                      FsCard(
+                        title: 'Status',
+                        child: Column(
+                          children: [
+                            FsInfoRow(
+                              key: const Key('device.battery'),
+                              label: 'Battery',
+                              value: battery ?? 'No reading yet',
+                              icon: d.battery == null ? Icons.battery_unknown : batteryIcon(d.battery!),
+                            ),
+                            FsInfoRow(
+                              key: const Key('device.network'),
+                              label: 'Network',
+                              value: network ?? 'No reading yet',
+                              icon: d.network == null ? Icons.network_check : networkIcon(d.network!.type),
+                            ),
+                            FsInfoRow(
+                              label: 'Last sync',
+                              value: lastSeenText(d, now: now),
+                              icon: Icons.sync,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     FsCard(
                       title: 'Device',
                       child: Column(
@@ -82,17 +112,9 @@ class DeviceDetailsScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const FsCard(
+                    FsCard(
                       title: 'Features',
-                      child: Column(
-                        children: [
-                          _CapabilityRow(Capability.deviceStatus),
-                          _CapabilityRow(Capability.appUsage),
-                          _CapabilityRow(Capability.screenTimeRules),
-                          _CapabilityRow(Capability.location),
-                          _CapabilityRow(Capability.screenSharingOnRequest),
-                        ],
-                      ),
+                      child: Column(children: [for (final c in Capability.values) _CapabilityRow(c, d.stateOf(c))]),
                     ),
                     const SizedBox(height: 24),
                     OutlinedButton.icon(
@@ -113,11 +135,12 @@ class DeviceDetailsScreen extends ConsumerWidget {
   }
 }
 
-/// No device feature is wired up in this milestone, so every capability reports "Not available yet".
+/// State as reported by the server; features the child was never asked for show "Not requested".
 class _CapabilityRow extends StatelessWidget {
-  const _CapabilityRow(this.capability);
+  const _CapabilityRow(this.capability, this.state);
 
   final Capability capability;
+  final CapabilityState? state;
 
   @override
   Widget build(BuildContext context) {
@@ -126,7 +149,10 @@ class _CapabilityRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(capability.label)),
-          const CapabilityStateChip(state: CapabilityState.unsupported),
+          if (state case final s?)
+            CapabilityStateChip(key: Key('device.capability.${capability.wireName}'), state: s)
+          else
+            const FsStatusPill(label: 'Not requested', color: FsColors.muted),
         ],
       ),
     );

@@ -113,15 +113,19 @@ void main() {
         deviceName: 'Old phone',
         status: DeviceStatus.active,
         lastSeenAt: DateTime.now().subtract(const Duration(hours: 2)),
+        online: true, // the server's flag is old news: the last contact decides
+        capabilities: const [CapabilityStatus(Capability.deviceStatus, CapabilityState.offline)],
       ),
     );
     await pumpApp(tester, api, signedIn: true);
 
     expect(find.text('Offline'), findsOneWidget, reason: 'stale device must not show as online');
+    expect(find.text('Online'), findsNothing);
     await tester.tap(find.text('Old phone'));
     await tester.pumpAndSettle();
-    expect(find.text('Last seen 2 h ago'), findsOneWidget);
-    expect(find.text('Not available yet'), findsNWidgets(Capability.values.length));
+    expect(find.text('Last seen 2 h ago'), findsWidgets);
+    expect(find.text('No reading yet'), findsNWidgets(2));
+    expect(find.text('Not requested'), findsNWidgets(Capability.values.length - 1));
 
     await tester.tap(find.byKey(const Key('device.unlink')));
     await tester.pumpAndSettle();

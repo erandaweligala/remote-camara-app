@@ -1,4 +1,4 @@
-package com.example.familysafety.pairing;
+package com.example.familysafety.device;
 
 /**
  * Features a parent asks for when pairing. Each is shown to the child before they accept, and each still

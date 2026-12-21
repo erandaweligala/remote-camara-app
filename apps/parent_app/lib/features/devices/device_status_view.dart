@@ -1,7 +1,8 @@
 import 'package:fs_core/fs_core.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Honest status for a device: never shows "Online" when the last contact is stale (spec §9.4).
+/// Honest status for a device: never "Online" when the last contact is stale (spec §9.4), and a pause by the
+/// child is shown as such rather than as a fault.
 ({String label, Color color}) deviceStatusBadge(Device d, {DateTime? now}) {
   switch (d.status) {
     case DeviceStatus.pendingConfirmation:
@@ -9,11 +10,46 @@ import 'package:material_ui/material_ui.dart';
     case DeviceStatus.revoked:
       return (label: 'Unlinked', color: FsColors.muted);
     case DeviceStatus.active:
-      return isStale(d.lastSeenAt, now: now)
-          ? (label: 'Offline', color: FsColors.danger)
-          : (label: 'Online', color: FsColors.success);
+      if (d.stateOf(Capability.deviceStatus) == CapabilityState.pausedByChild) {
+        return (label: 'Sharing paused', color: FsColors.warning);
+      }
+      return isLive(d, now: now)
+          ? (label: 'Online', color: FsColors.success)
+          : (label: 'Offline', color: FsColors.danger);
   }
 }
 
-String lastSeenText(Device d, {DateTime? now}) =>
-    d.lastSeenAt == null ? 'Never seen' : 'Last seen ${timeAgo(d.lastSeenAt!, now: now)}';
+String lastSeenText(Device d, {DateTime? now}) {
+  if (d.stateOf(Capability.deviceStatus) == CapabilityState.pausedByChild) {
+    return 'Your child paused status sharing on the device';
+  }
+  return d.lastSeenAt == null ? 'Never seen' : 'Last seen ${timeAgo(d.lastSeenAt!, now: now)}';
+}
+
+/// "81% · charging", with "as of …" whenever the reading is not live.
+String? batteryText(Device d, {DateTime? now}) {
+  final b = d.battery;
+  if (b == null) return null;
+  final base = '${b.percent}%${b.charging ? ' · charging' : ''}';
+  return isLive(d, now: now) ? base : '$base · as of ${timeAgo(b.recordedAt, now: now)}';
+}
+
+String? networkText(Device d, {DateTime? now}) {
+  final n = d.network;
+  if (n == null) return null;
+  return isLive(d, now: now) ? n.type.label : '${n.type.label} · as of ${timeAgo(n.recordedAt, now: now)}';
+}
+
+IconData batteryIcon(BatteryReading b) {
+  if (b.charging) return Icons.battery_charging_full;
+  if (b.percent <= 15) return Icons.battery_alert;
+  return Icons.battery_std;
+}
+
+IconData networkIcon(NetworkType t) => switch (t) {
+  NetworkType.wifi => Icons.wifi,
+  NetworkType.cellular => Icons.signal_cellular_alt,
+  NetworkType.ethernet => Icons.settings_ethernet,
+  NetworkType.none => Icons.signal_wifi_off,
+  NetworkType.other => Icons.public,
+};

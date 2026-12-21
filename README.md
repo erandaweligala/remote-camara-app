@@ -12,7 +12,8 @@ infra/docker                      Local Postgres, Redis, Mailpit
 docs/                             Plan, API, architecture, security, runbook
 ```
 
-Status: **milestone 3** — backend auth with email verification, optional TOTP two-step verification,
-recovery codes and step-up re-authentication for sensitive actions; families, secure QR/code pairing with child consent and parent
+Status: **milestone 4a** — live device dashboard: battery, network and online/offline status reported by the
+child app while it is open (the child can pause it at any time), pushed to the parent app over WebSocket.
+Earlier: email verification, optional TOTP two-step verification, step-up re-authentication; families, secure QR/code pairing with child consent and parent
 confirmation, unlink from either side, audit trail; parent and child Flutter apps for these flows. Device
 features (usage, location, screen sharing) are not implemented yet and the apps say so. See [docs/implementation-plan.md](docs/implementation-plan.md) and [docs/runbook.md](docs/runbook.md).

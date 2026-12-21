@@ -11,4 +11,7 @@ class ApiConfig {
   final String baseUrl;
 
   String get apiRoot => '$baseUrl/api/v1';
+
+  /// Live-updates socket: http → ws, https → wss.
+  Uri get liveEventsUri => Uri.parse('${baseUrl.replaceFirst(RegExp('^http'), 'ws')}/ws');
 }

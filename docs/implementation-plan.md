@@ -9,7 +9,8 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 | 1 | Monorepo, backend foundation: Postgres/Flyway, Redis, OpenAPI, validation, structured logs; auth, families, child profiles, secure pairing, confirm/unlink, audit | 1 (backend) | **Done** |
 | 2 | Flutter parent + child apps and shared `fs_core` package: design system (blue header, rounded cards, bottom nav Device / Location / Family / My Account), auth with token refresh, family/children, QR + typed-code pairing with child consent and parent confirmation, device status, unlink from either side | 1 (apps) | **Done** |
 | 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | **Done** |
-| 4 | Heartbeat, telemetry (battery / network), online/stale status, FCM push, WebSocket `/ws` events | 2 | |
+| 4a | Heartbeat, battery/network telemetry, online/offline presence, child pause/resume, WebSocket `/ws` live updates, parent dashboard | 2 | **Done** |
+| 4b | Background status reporting (WorkManager, visible notification), FCM push (needs a Firebase project) | 2 | Next |
 | 5 | Kotlin `UsageStatsManager` module, daily usage upload, screen-time rules, downtime schedules | 3 | |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
 | 7 | Remote-session state machine + signalling, MediaProjection, WebRTC/TURN (behind capability flag) | 5 | |
@@ -62,6 +63,28 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
   recovery codes. **Creating a pairing request also needs a verified email** (`403 EMAIL_NOT_VERIFIED`).
   Later milestones will add location access, remote sessions and guardian changes to the step-up list.
 
+## Assumptions made in milestone 4a
+
+- **Status sharing follows consent.** A device stores the capabilities the child agreed to at pairing. Heartbeat
+  and telemetry are accepted only for `DEVICE_STATUS`, only from the confirmed device itself.
+- **The child can pause status sharing at any time** from the child app; a parent cannot turn it back on. While
+  paused, the parent sees "Sharing paused" and no battery/network values (the last snapshot is cleared; history
+  rows stay until retention removes them).
+- **Foreground only for now**: the child app reports battery and network about once a minute while it is open
+  and stops when it leaves the screen. Background reporting needs WorkManager plus a visible notification and an
+  Android build to verify; it is milestone 4b. The child app says "while this app is open".
+- **Presence**: heartbeat interval 60 s, offline after 3 min of silence. The API computes `online` from the last
+  contact as well as the stored flag, and the parent app re-checks it every 20 s, so stale data is never shown as
+  online. A 30 s sweep marks silent devices offline and emits `DEVICE_OFFLINE` exactly once (conditional update).
+- Status history (`device_telemetry`) is kept **30 days** (open question 8 covers location only).
+- **WebSocket auth** uses a first message `AUTH` with the 15-minute access token (nothing in the URL); the socket is
+  closed when that token expires unless the client re-authenticates. Membership is checked on every
+  `SUBSCRIBE` and re-checked on re-auth. Events fan out across instances through Redis pub/sub after commit;
+  if Redis is down, events reach only the local instance and clients fall back to polling every minute.
+- Readings are accepted up to 24 h old (queued offline) and at most 2 min in the future; older readings are stored
+  but never replace a newer snapshot.
+- Device reporting is rate-limited to 12 calls per minute per device.
+
 ## Deviations / additions to the spec
 
 - Pairing flow is **preview → redeem → parent confirm** to satisfy §5.2 steps 5–7:
@@ -71,6 +94,8 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - Added `POST /families/{id}/children`, `GET /families`, `GET /me`, `GET /families/{id}/audit-events`.
 - Added `pairing_requests.child_profile_id` and `requested_capabilities`, `devices.pairing_request_id`
   and `confirmed_at`, `users.display_name` and `email_verified`, and the `refresh_tokens` table.
+- Added `PUT /devices/{id}/sharing` (child pause/resume) and `DEVICE_STATUS_CHANGED` / `PAUSED_BY_CHILD`.
+  Telemetry is also accepted as a heartbeat, so the child app sends one call per minute.
 - Only Phase 1 tables are migrated; telemetry/usage/location/session tables arrive with their milestones.
 
 ## Open questions (spec §18, still unresolved)
@@ -85,5 +110,9 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 8. Location retention period.
 9. Is screen sharing required in the first public release?
 10. **New (M3):** Should MFA be mandatory for parents, at least before enabling location or screen sharing?
-11. **New:** Should pending (redeemed but unconfirmed) devices expire automatically, and after how long?
-12. **New:** Should a parent be able to remove a child profile, and what happens to its devices and data?
+11. **New (M4):** How long may status history be kept, and should a parent see a history graph or only the
+    latest reading?
+12. **New (M4):** Which Firebase project / account hosts FCM, and which events should notify a parent (e.g.
+    device offline for N hours, sharing paused, low battery)?
+13. **New:** Should pending (redeemed but unconfirmed) devices expire automatically, and after how long?
+14. **New:** Should a parent be able to remove a child profile, and what happens to its devices and data?

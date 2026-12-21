@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/child_session.dart';
 import '../../core/providers.dart';
+import '../../core/status_reporter.dart';
 
 /// Child home: link status, what is (and is not) being shared, and the unlink control.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -19,11 +20,49 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   Timer? _poll;
+  late final AppLifecycleListener _lifecycle;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // Status is only sent while the app is on screen; leaving the app stops it.
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (s) => setState(() => _foreground = s == AppLifecycleState.resumed),
+    );
+  }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// Reports only for a confirmed device, while visible, and while the child has not paused sharing.
+  void _syncReporter(Device? device) {
+    final shouldReport =
+        _foreground &&
+        device?.status == DeviceStatus.active &&
+        device?.stateOf(Capability.deviceStatus) != null &&
+        device?.stateOf(Capability.deviceStatus) != CapabilityState.pausedByChild;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final reporter = ref.read(statusReporterProvider.notifier);
+      if (shouldReport) {
+        reporter.start();
+      } else {
+        reporter.stop();
+      }
+    });
+  }
+
+  Future<void> _setSharing(bool share) async {
+    try {
+      await ref.read(statusReporterProvider.notifier).setSharing(share: share);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   /// Polls only while waiting for the parent to confirm.
@@ -69,6 +108,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final session = ref.watch(childSessionProvider).value;
     final device = ref.watch(selfDeviceProvider);
     _syncPolling(device.value);
+    _syncReporter(device.value);
+    final reporter = ref.watch(statusReporterProvider);
     if (session == null) return const Scaffold(body: FsLoadingView());
 
     final status = device.value?.status;
@@ -113,38 +154,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       padding: EdgeInsets.only(bottom: 16),
                       child: FsCard(child: Text("Can't reach Family Safety right now. Pull down to try again.")),
                     ),
-                  FsCard(
-                    title: 'What is shared right now',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.visibility_off_outlined, color: FsColors.success),
-                            SizedBox(width: 12),
-                            Expanded(child: Text('Nothing. No camera, microphone, screen or location is in use.')),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const Text('Your parent asked for:', style: TextStyle(fontWeight: FontWeight.w600)),
-                        for (final c in session.capabilities)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(c.label)),
-                                const CapabilityStateChip(state: CapabilityState.unsupported),
-                              ],
-                            ),
-                          ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'These features are not switched on yet. Each one will ask for your permission first.',
-                          style: TextStyle(color: FsColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _SharedCard(session: session, device: device.value, reporter: reporter, onShareChanged: _setSharing),
                   const SizedBox(height: 16),
                   FsCard(
                     title: 'Privacy and control',
@@ -168,6 +178,101 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Exactly what the parent can see from this phone right now, with the child's own on/off control.
+class _SharedCard extends StatelessWidget {
+  const _SharedCard({
+    required this.session,
+    required this.device,
+    required this.reporter,
+    required this.onShareChanged,
+  });
+
+  final PairedDevice session;
+  final Device? device;
+  final ReporterState reporter;
+  final ValueChanged<bool> onShareChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusState = reporter.status?.stateOf(Capability.deviceStatus) ?? device?.stateOf(Capability.deviceStatus);
+    final asked = statusState != null || session.capabilities.contains(Capability.deviceStatus);
+    final active = device?.status == DeviceStatus.active;
+    final paused = statusState == CapabilityState.pausedByChild;
+    final others = session.capabilities.where((c) => c != Capability.deviceStatus).toList();
+    final reading = reporter.lastReading;
+
+    final String detail;
+    if (!active) {
+      detail = 'Starts once your parent confirms this phone.';
+    } else if (paused) {
+      detail = 'Paused. Your parent sees that you paused it, but not your battery or network.';
+    } else if (reporter.failed) {
+      detail = "Couldn't send just now. Trying again.";
+    } else if (reading != null && reporter.lastSentAt != null) {
+      detail =
+          'Sent ${timeAgo(reporter.lastSentAt!)}: ${reading.batteryPercent}%'
+          '${reading.charging ? ' charging' : ''} · ${reading.networkType.label}';
+    } else {
+      detail = 'Sending…';
+    }
+
+    return FsCard(
+      title: 'What your parent can see',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (asked) ...[
+            Row(
+              children: [
+                const Icon(Icons.battery_std, color: FsColors.blue),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text('Device status', style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                Switch(
+                  key: const Key('home.shareStatus'),
+                  value: !paused,
+                  onChanged: !active || reporter.busy ? null : onShareChanged,
+                ),
+              ],
+            ),
+            const Text('Battery level and network type, about once a minute while this app is open.'),
+            const SizedBox(height: 4),
+            Text(
+              detail,
+              key: const Key('home.statusDetail'),
+              style: const TextStyle(color: FsColors.muted),
+            ),
+            const Divider(height: 24),
+          ],
+          const Row(
+            children: [
+              Icon(Icons.visibility_off_outlined, color: FsColors.success),
+              SizedBox(width: 12),
+              Expanded(child: Text('No camera, microphone, screen or location is in use.')),
+            ],
+          ),
+          if (others.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Also asked for, not switched on yet:', style: TextStyle(fontWeight: FontWeight.w600)),
+            for (final c in others)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(c.label)),
+                    const CapabilityStateChip(state: CapabilityState.unsupported),
+                  ],
+                ),
+              ),
+            const Text('Each one will ask for your permission first.', style: TextStyle(color: FsColors.muted)),
+          ],
+        ],
       ),
     );
   }

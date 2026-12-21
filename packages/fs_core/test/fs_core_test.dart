@@ -109,4 +109,72 @@ void main() {
   test('TotpSetup groups the secret for manual entry', () {
     expect(const TotpSetup(secret: 'ABCDEFGHIJ', otpauthUri: 'x').groupedSecret, 'ABCD EFGH IJ');
   });
+
+  group('device status', () {
+    final now = DateTime.utc(2026, 12, 21, 12);
+    Map<String, dynamic> deviceJson({bool online = true, DateTime? lastSeen}) => {
+      'id': 'd1',
+      'familyId': 'f1',
+      'childProfileId': 'c1',
+      'platform': 'ANDROID',
+      'deviceName': 'Phone',
+      'status': 'ACTIVE',
+      'lastSeenAt': (lastSeen ?? now).toIso8601String(),
+      'online': online,
+      'battery': {'percent': 81, 'charging': true, 'recordedAt': now.toIso8601String()},
+      'network': {'type': 'WIFI', 'recordedAt': now.toIso8601String()},
+      'capabilities': [
+        {'capability': 'DEVICE_STATUS', 'state': 'AVAILABLE'},
+        {'capability': 'LOCATION', 'state': 'SOMETHING_NEW'},
+        {'capability': 'TELEPORT', 'state': 'AVAILABLE'},
+      ],
+    };
+
+    test('parses battery, network and capability states; unknown values are never shown as working', () {
+      final d = Device.fromJson(deviceJson());
+      expect(d.battery!.percent, 81);
+      expect(d.battery!.charging, isTrue);
+      expect(d.network!.type, NetworkType.wifi);
+      expect(d.stateOf(Capability.deviceStatus), CapabilityState.available);
+      expect(d.stateOf(Capability.location), CapabilityState.unsupported);
+      expect(d.capabilities, hasLength(2));
+    });
+
+    test('isLive needs the server flag and a recent last contact', () {
+      expect(isLive(Device.fromJson(deviceJson()), now: now.add(const Duration(minutes: 1))), isTrue);
+      expect(isLive(Device.fromJson(deviceJson()), now: now.add(const Duration(minutes: 4))), isFalse);
+      expect(isLive(Device.fromJson(deviceJson(online: false)), now: now), isFalse);
+    });
+
+    test('live status and live events parse', () {
+      final s = DeviceLiveStatus.fromJson({
+        'deviceId': 'd1',
+        'online': false,
+        'capabilities': [
+          {'capability': 'DEVICE_STATUS', 'state': 'PAUSED_BY_CHILD'},
+        ],
+        'heartbeatIntervalSeconds': 30,
+        'offlineAfterSeconds': 90,
+      });
+      expect(s.stateOf(Capability.deviceStatus), CapabilityState.pausedByChild);
+      expect(s.heartbeatInterval, const Duration(seconds: 30));
+      expect(s.battery, isNull);
+
+      final e = FamilyLiveEvent.tryParse({
+        'eventId': 'e1',
+        'type': 'DEVICE_ONLINE',
+        'occurredAt': now.toIso8601String(),
+        'familyId': 'f1',
+        'deviceId': 'd1',
+        'payload': <String, dynamic>{},
+      });
+      expect(e!.type, 'DEVICE_ONLINE');
+      expect(FamilyLiveEvent.tryParse({'type': 'AUTH_OK'}), isNull);
+    });
+
+    test('websocket url follows the API scheme', () {
+      expect(const ApiConfig(baseUrl: 'https://api.example.com').liveEventsUri.toString(), 'wss://api.example.com/ws');
+      expect(const ApiConfig(baseUrl: 'http://10.0.2.2:8080').liveEventsUri.toString(), 'ws://10.0.2.2:8080/ws');
+    });
+  });
 }

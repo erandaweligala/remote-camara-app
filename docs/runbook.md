@@ -26,6 +26,15 @@ cd apps/child_app  && flutter run --dart-define=API_BASE_URL=http://10.0.2.2:808
 `FS_E2E_BASE_URL` is set (e.g. `http://localhost:8080`); it reads the verification code from Mailpit
 (`FS_E2E_MAILPIT_URL`, default `http://localhost:8025`).
 
+## Device status and live updates
+
+- Presence settings: `familysafety.presence.heartbeat-interval` (PT60S), `offline-after` (PT3M),
+  `sweep-interval` (PT30S), `telemetry-retention` (P30D). Each API instance runs the sweep; it is safe to run
+  concurrently.
+- Live events go through the Redis channel `familysafety.realtime.channel` (`fs:family-events`). Watch
+  `familysafety.realtime.relay.failed` (events delivered only locally because Redis was unavailable).
+- Behind a load balancer, `/ws` needs WebSocket upgrade support and an idle timeout above 60 s.
+
 ## Tests
 
 `mvn verify` runs unit tests (`*Test`) and integration tests (`*IT`). Integration tests need PostgreSQL

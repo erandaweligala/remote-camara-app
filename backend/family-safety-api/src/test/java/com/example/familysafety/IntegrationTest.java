@@ -33,7 +33,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * Base for integration tests: real PostgreSQL (schema rebuilt by Flyway once per context) and Redis.
  * Connection settings come from application-test.yml / TEST_DB_URL; CI provides both as services.
  */
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(IntegrationTest.CleanSchema.class)

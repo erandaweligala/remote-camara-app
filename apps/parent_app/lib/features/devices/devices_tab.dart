@@ -3,6 +3,7 @@ import 'package:fs_core/fs_core.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/live_events.dart';
 import '../../core/providers.dart';
 import '../auth/auth_controller.dart';
 import 'device_status_view.dart';
@@ -16,6 +17,7 @@ class DevicesTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final devices = ref.watch(familyDevicesProvider(family.id));
     final emailVerified = ref.watch(authControllerProvider).value?.emailVerified ?? true;
+    final live = ref.watch(liveConnectionStateProvider).value ?? LiveConnectionState.offline;
     return RefreshIndicator(
       onRefresh: () => ref.refresh(familyDevicesProvider(family.id).future),
       child: ListView(
@@ -23,7 +25,11 @@ class DevicesTab extends ConsumerWidget {
         children: [
           FsBlueHeader(
             title: 'Devices',
-            subtitle: family.name,
+            subtitle: switch (live) {
+              LiveConnectionState.live => '${family.name} · Updating live',
+              LiveConnectionState.connecting => '${family.name} · Connecting…',
+              LiveConnectionState.offline => '${family.name} · Live updates paused, refreshing every minute',
+            },
             trailing: IconButton(
               tooltip: 'Add a child device',
               color: Colors.white,
@@ -89,7 +95,10 @@ class _DeviceCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final badge = deviceStatusBadge(device);
+    final now = ref.watch(clockTickProvider).value ?? DateTime.now();
+    final badge = deviceStatusBadge(device, now: now);
+    final battery = batteryText(device, now: now);
+    final network = networkText(device, now: now);
     final child = family.members.where((m) => m.id == device.childProfileId).firstOrNull;
     return FsCard(
       onTap: () => context.push('/devices/${device.id}'),
@@ -113,7 +122,27 @@ class _DeviceCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(lastSeenText(device), style: const TextStyle(color: FsColors.muted)),
+          Text(
+            lastSeenText(device, now: now),
+            style: const TextStyle(color: FsColors.muted),
+          ),
+          if (battery != null || network != null) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              children: [
+                if (battery != null)
+                  _Reading(key: Key('devices.battery.${device.id}'), icon: batteryIcon(device.battery!), text: battery),
+                if (network != null)
+                  _Reading(
+                    key: Key('devices.network.${device.id}'),
+                    icon: networkIcon(device.network!.type),
+                    text: network,
+                  ),
+              ],
+            ),
+          ],
           if (device.status == DeviceStatus.pendingConfirmation) ...[
             const SizedBox(height: 12),
             FilledButton(
@@ -135,4 +164,21 @@ class _DeviceCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _Reading extends StatelessWidget {
+  const _Reading({super.key, required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 18, color: FsColors.blue),
+      const SizedBox(width: 4),
+      Flexible(child: Text(text)),
+    ],
+  );
 }

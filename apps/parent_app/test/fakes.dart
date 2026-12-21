@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Size;
 import 'package:fs_core/fs_core.dart';
 import 'package:parent_app/app.dart';
+import 'package:parent_app/core/live_events.dart';
 import 'package:parent_app/core/parent_api.dart';
 import 'package:parent_app/core/providers.dart';
 
@@ -198,18 +202,122 @@ class FakeParentApi implements ParentApi {
   Device _replace(String id, DeviceStatus status) {
     final i = devices.indexWhere((d) => d.id == id);
     final d = devices[i];
-    devices[i] = Device(
-      id: d.id,
-      familyId: d.familyId,
-      childProfileId: d.childProfileId,
-      platform: d.platform,
-      deviceName: d.deviceName,
-      deviceModel: d.deviceModel,
+    devices[i] = copyDevice(
+      d,
       status: status,
-      lastSeenAt: d.lastSeenAt,
       confirmedAt: status == DeviceStatus.active ? clock.now() : d.confirmedAt,
     );
     return devices[i];
+  }
+
+  /// What the backend would hold after the device reported (or the child paused sharing).
+  void updateDevice(String id, Device Function(Device) change) {
+    final i = devices.indexWhere((d) => d.id == id);
+    devices[i] = change(devices[i]);
+  }
+}
+
+Device copyDevice(
+  Device d, {
+  DeviceStatus? status,
+  DateTime? confirmedAt,
+  DateTime? lastSeenAt,
+  bool? online,
+  BatteryReading? battery,
+  NetworkReading? network,
+  List<CapabilityStatus>? capabilities,
+  bool clearReadings = false,
+}) => Device(
+  id: d.id,
+  familyId: d.familyId,
+  childProfileId: d.childProfileId,
+  platform: d.platform,
+  deviceName: d.deviceName,
+  deviceModel: d.deviceModel,
+  appVersion: d.appVersion,
+  status: status ?? d.status,
+  lastSeenAt: lastSeenAt ?? d.lastSeenAt,
+  createdAt: d.createdAt,
+  confirmedAt: confirmedAt ?? d.confirmedAt,
+  online: online ?? d.online,
+  battery: clearReadings ? null : battery ?? d.battery,
+  network: clearReadings ? null : network ?? d.network,
+  capabilities: capabilities ?? d.capabilities,
+);
+
+/// Server side of `/ws` for widget tests: answers AUTH / SUBSCRIBE / PING like the backend and lets a test push
+/// events or drop the connection.
+class FakeLiveServer {
+  final sockets = <FakeLiveSocket>[];
+  final received = <Map<String, dynamic>>[];
+  bool reachable = true;
+
+  Future<LiveSocket> connect(Uri uri) async {
+    if (!reachable) throw StateError('unreachable');
+    final s = FakeLiveSocket(this);
+    sockets.add(s);
+    return s;
+  }
+
+  FakeLiveSocket get current => sockets.lastWhere((s) => !s.closed);
+
+  void push(Map<String, dynamic> message) => current.deliver(jsonEncode(message));
+
+  void event(String type, {required String familyId, String? deviceId, Map<String, dynamic> payload = const {}}) =>
+      push({
+        'eventId': 'e-${DateTime.now().microsecondsSinceEpoch}-${sockets.length}',
+        'type': type,
+        'occurredAt': clock.now().toUtc().toIso8601String(),
+        'familyId': familyId,
+        'deviceId': ?deviceId,
+        'payload': payload,
+      });
+
+  void dropAll({int code = 1006}) {
+    for (final s in sockets.where((s) => !s.closed).toList()) {
+      s.serverClose(code);
+    }
+  }
+}
+
+class FakeLiveSocket implements LiveSocket {
+  FakeLiveSocket(this.server);
+
+  final FakeLiveServer server;
+  final _controller = StreamController<String>();
+  bool closed = false;
+  @override
+  int? closeCode;
+
+  @override
+  Stream<String> get messages => _controller.stream;
+
+  void deliver(String message) => _controller.add(message);
+
+  @override
+  void send(String message) {
+    final m = jsonDecode(message) as Map<String, dynamic>;
+    server.received.add(m);
+    final reply = switch (m['type']) {
+      'AUTH' => {'type': 'AUTH_OK', 'expiresAt': clock.now().add(const Duration(minutes: 15)).toIso8601String()},
+      'SUBSCRIBE' => {'type': 'SUBSCRIBED', 'familyId': m['familyId']},
+      'PING' => {'type': 'PONG'},
+      _ => null,
+    };
+    if (reply != null) scheduleMicrotask(() => closed ? null : deliver(jsonEncode(reply)));
+  }
+
+  void serverClose(int code) {
+    closeCode = code;
+    closed = true;
+    _controller.close();
+  }
+
+  @override
+  Future<void> close() async {
+    if (closed) return;
+    closed = true;
+    unawaited(_controller.close());
   }
 }
 
@@ -225,7 +333,13 @@ Device pendingDevice({required String familyId, required String childId, String 
 );
 
 /// Pumps the real app wired to [api]. [signedIn] pre-populates a stored session.
-Future<InMemoryKeyValueStore> pumpApp(WidgetTester tester, FakeParentApi api, {bool signedIn = false}) async {
+Future<InMemoryKeyValueStore> pumpApp(
+  WidgetTester tester,
+  FakeParentApi api, {
+  bool signedIn = false,
+  FakeLiveServer? live,
+}) async {
+  final server = live ?? FakeLiveServer();
   // Phone-sized viewport (412x915 logical), like a typical Android handset.
   tester.view.physicalSize = const Size(1236, 2745);
   tester.view.devicePixelRatio = 3;
@@ -237,7 +351,11 @@ Future<InMemoryKeyValueStore> pumpApp(WidgetTester tester, FakeParentApi api, {b
   }
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [keyValueStoreProvider.overrideWithValue(store), parentApiProvider.overrideWithValue(api)],
+      overrides: [
+        keyValueStoreProvider.overrideWithValue(store),
+        parentApiProvider.overrideWithValue(api),
+        liveSocketConnectorProvider.overrideWithValue(server.connect),
+      ],
       child: const ParentApp(),
     ),
   );

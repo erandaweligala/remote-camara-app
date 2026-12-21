@@ -2,6 +2,12 @@ package com.example.familysafety.device;
 
 import com.example.familysafety.common.security.CurrentActor;
 import com.example.familysafety.device.DeviceDtos.DeviceResponse;
+import com.example.familysafety.device.DeviceDtos.DeviceStatusResponse;
+import com.example.familysafety.device.DeviceDtos.HeartbeatRequest;
+import com.example.familysafety.device.DeviceDtos.SharingRequest;
+import com.example.familysafety.device.DeviceDtos.TelemetryRequest;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -11,6 +17,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,9 +29,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class DeviceController {
 
     private final DeviceService deviceService;
+    private final DeviceReportingService reporting;
 
-    public DeviceController(DeviceService deviceService) {
+    public DeviceController(DeviceService deviceService, DeviceReportingService reporting) {
         this.deviceService = deviceService;
+        this.reporting = reporting;
     }
 
     @SecurityRequirement(name = "parentJwt")
@@ -37,6 +47,35 @@ public class DeviceController {
     @GetMapping("/devices/{deviceId}")
     public DeviceResponse get(@PathVariable UUID deviceId) {
         return deviceService.get(CurrentActor.get(), deviceId);
+    }
+
+    @SecurityRequirement(name = "parentJwt")
+    @SecurityRequirement(name = "deviceCredential")
+    @GetMapping("/devices/{deviceId}/status")
+    public DeviceStatusResponse status(@PathVariable UUID deviceId) {
+        return deviceService.status(CurrentActor.get(), deviceId);
+    }
+
+    @Operation(summary = "Device heartbeat while it shares device status")
+    @SecurityRequirement(name = "deviceCredential")
+    @PostMapping("/devices/{deviceId}/heartbeat")
+    public DeviceStatusResponse heartbeat(@PathVariable UUID deviceId,
+                                          @Valid @RequestBody(required = false) HeartbeatRequest req) {
+        return reporting.heartbeat(CurrentActor.device(), deviceId, req);
+    }
+
+    @Operation(summary = "Battery and network reading from the device")
+    @SecurityRequirement(name = "deviceCredential")
+    @PostMapping("/devices/{deviceId}/telemetry")
+    public DeviceStatusResponse telemetry(@PathVariable UUID deviceId, @Valid @RequestBody TelemetryRequest req) {
+        return reporting.telemetry(CurrentActor.device(), deviceId, req);
+    }
+
+    @Operation(summary = "The child pauses or resumes sharing a capability; parents cannot change this")
+    @SecurityRequirement(name = "deviceCredential")
+    @PutMapping("/devices/{deviceId}/sharing")
+    public DeviceStatusResponse sharing(@PathVariable UUID deviceId, @Valid @RequestBody SharingRequest req) {
+        return reporting.setSharing(CurrentActor.device(), deviceId, req);
     }
 
     @SecurityRequirement(name = "parentJwt")

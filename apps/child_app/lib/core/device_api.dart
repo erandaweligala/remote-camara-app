@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:fs_core/fs_core.dart';
 
+import 'status_signals.dart';
+
 /// Backend calls made by the child device. Interface so screens can be tested with a fake.
 abstract interface class DeviceApi {
   Future<PairingPreview> preview(String pairingCode);
@@ -16,6 +18,18 @@ abstract interface class DeviceApi {
   Future<Device> getSelf(String deviceId, String credential);
 
   Future<void> unlinkSelf(String deviceId, String credential);
+
+  /// Sends one battery/network reading; it also counts as a heartbeat. Fails with CAPABILITY_NOT_SHARED (409)
+  /// while status sharing is paused.
+  Future<DeviceLiveStatus> sendStatus(String deviceId, String credential, StatusReading reading);
+
+  /// The child pauses or resumes sharing a capability.
+  Future<DeviceLiveStatus> setSharing(
+    String deviceId,
+    String credential,
+    Capability capability, {
+    required bool paused,
+  });
 }
 
 class HttpDeviceApi implements DeviceApi {
@@ -62,4 +76,35 @@ class HttpDeviceApi implements DeviceApi {
   @override
   Future<void> unlinkSelf(String deviceId, String credential) =>
       guardApi(() => _dio.delete<void>('/devices/$deviceId', options: _auth(credential)));
+
+  @override
+  Future<DeviceLiveStatus> sendStatus(String deviceId, String credential, StatusReading reading) => guardApi(
+    () async => DeviceLiveStatus.fromJson(
+      (await _dio.post<Map<String, dynamic>>(
+        '/devices/$deviceId/telemetry',
+        options: _auth(credential),
+        data: {
+          'batteryPercent': reading.batteryPercent,
+          'charging': reading.charging,
+          'networkType': reading.networkType.wireName,
+        },
+      )).data!,
+    ),
+  );
+
+  @override
+  Future<DeviceLiveStatus> setSharing(
+    String deviceId,
+    String credential,
+    Capability capability, {
+    required bool paused,
+  }) => guardApi(
+    () async => DeviceLiveStatus.fromJson(
+      (await _dio.put<Map<String, dynamic>>(
+        '/devices/$deviceId/sharing',
+        options: _auth(credential),
+        data: {'capability': capability.wireName, 'paused': paused},
+      )).data!,
+    ),
+  );
 }

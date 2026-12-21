@@ -32,13 +32,19 @@ enum Capability {
       (json as List? ?? const []).map((e) => fromWire('$e')).whereType<Capability>().toList();
 }
 
-/// How a capability is currently available on a device (spec §9.4).
+/// How a capability is currently available on a device (spec §9.4). Mirrors the backend `CapabilityState`.
 enum CapabilityState {
-  available('Available'),
-  permissionRequired('Permission required'),
-  unsupported('Not available yet'),
-  offline('Offline');
+  available('AVAILABLE', 'Available'),
+  permissionRequired('PERMISSION_REQUIRED', 'Permission required'),
+  unsupported('UNSUPPORTED', 'Not available yet'),
+  offline('OFFLINE', 'Offline'),
+  pausedByChild('PAUSED_BY_CHILD', 'Paused on the device');
 
-  const CapabilityState(this.label);
+  const CapabilityState(this.wireName, this.label);
+  final String wireName;
   final String label;
+
+  /// Unknown values from a newer backend are shown as "not available" rather than as working.
+  static CapabilityState fromWire(Object? value) =>
+      values.firstWhere((s) => s.wireName == value, orElse: () => CapabilityState.unsupported);
 }

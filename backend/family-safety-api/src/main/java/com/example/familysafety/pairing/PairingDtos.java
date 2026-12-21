@@ -1,5 +1,6 @@
 package com.example.familysafety.pairing;
 
+import com.example.familysafety.device.Capability;
 import com.example.familysafety.device.Device;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

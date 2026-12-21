@@ -7,7 +7,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fs_core/fs_core.dart';
+
 import 'package:parent_app/core/auth_interceptor.dart';
+import 'package:parent_app/core/live_events.dart';
 import 'package:parent_app/core/parent_api.dart';
 import 'package:parent_app/core/token_store.dart';
 
@@ -96,6 +98,57 @@ void main() {
       )).data!,
     );
     expect(self.status, DeviceStatus.active);
+    expect(self.stateOf(Capability.deviceStatus), CapabilityState.offline);
+
+    // Live updates: the parent follows the family over /ws while the device reports its status.
+    final live = LiveEventsClient(
+      uri: config.liveEventsUri,
+      connector: connectWebSocket,
+      accessToken: () async {
+        await api.me();
+        return tokens.accessToken();
+      },
+    );
+    final events = <FamilyLiveEvent>[];
+    final sub = live.events.listen(events.add);
+    final subscribed = live.resyncs.first;
+    live.follow(family.id);
+    await subscribed.timeout(const Duration(seconds: 10));
+
+    final deviceAuth = Options(headers: {'Authorization': 'Bearer ${redeemed.deviceCredential}'});
+    final reported = DeviceLiveStatus.fromJson(
+      (await device.post<Map<String, dynamic>>(
+        '/devices/${redeemed.deviceId}/telemetry',
+        data: {'batteryPercent': 64, 'charging': false, 'networkType': 'CELLULAR'},
+        options: deviceAuth,
+      )).data!,
+    );
+    expect(reported.online, isTrue);
+    expect(reported.heartbeatInterval, const Duration(seconds: 60));
+
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!events.any((e) => e.type == 'BATTERY_UPDATED') && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(events.map((e) => e.type), containsAll(['DEVICE_ONLINE', 'BATTERY_UPDATED']));
+    expect(events.every((e) => e.deviceId == redeemed.deviceId), isTrue);
+
+    final seen = (await api.listDevices(family.id)).single;
+    expect(isLive(seen), isTrue);
+    expect(seen.battery!.percent, 64);
+    expect(seen.network!.type, NetworkType.cellular);
+
+    // The child pauses status sharing: the parent sees the pause and no readings.
+    await device.put<void>(
+      '/devices/${redeemed.deviceId}/sharing',
+      data: {'capability': 'DEVICE_STATUS', 'paused': true},
+      options: deviceAuth,
+    );
+    final paused = await api.getDevice(redeemed.deviceId);
+    expect(paused.stateOf(Capability.deviceStatus), CapabilityState.pausedByChild);
+    expect(paused.battery, isNull);
+    await sub.cancel();
+    await live.dispose();
 
     await api.unlinkDevice(redeemed.deviceId);
     await expectLater(

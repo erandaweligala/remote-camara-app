@@ -9,6 +9,11 @@ spring:
     redis:
       database: 1   # keep test rate-limit counters out of the dev database (0)
 familysafety:
+  realtime:
+    channel: fs-test:family-events   # Redis pub/sub ignores the database number
+    auth-timeout: PT1S
+  scheduling:
+    enabled: false
   security:
     jwt-secret: test-only-secret-0123456789-abcdefghijklmnop
     data-encryption-key: dGVzdC1vbmx5LWRhdGEtZW5jcnlwdGlvbi1rZXkzMmI=

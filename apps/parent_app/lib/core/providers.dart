@@ -3,6 +3,7 @@ import 'package:fs_core/fs_core.dart';
 
 import '../features/auth/auth_controller.dart';
 import 'auth_interceptor.dart';
+import 'live_events.dart';
 import 'parent_api.dart';
 import 'token_store.dart';
 
@@ -42,4 +43,35 @@ final familyDevicesProvider = FutureProvider.family<List<Device>, String>(
 
 final deviceProvider = FutureProvider.family<Device, String>(
   (ref, deviceId) => ref.watch(parentApiProvider).getDevice(deviceId),
+);
+
+final liveSocketConnectorProvider = Provider<LiveSocketConnector>((ref) => connectWebSocket);
+
+/// Live updates for the current family. Before each connection it makes one authenticated call, which refreshes
+/// the access token if needed, so the socket always starts with a valid short-lived token.
+final liveEventsProvider = Provider<LiveEventsClient>((ref) {
+  final client = LiveEventsClient(
+    uri: ref.watch(apiConfigProvider).liveEventsUri,
+    connector: ref.watch(liveSocketConnectorProvider),
+    accessToken: () async {
+      try {
+        await ref.read(parentApiProvider).me();
+      } on ApiException {
+        return null;
+      }
+      return ref.read(tokenStoreProvider).accessToken();
+    },
+  );
+  ref.onDispose(client.dispose);
+  return client;
+});
+
+final liveConnectionStateProvider = StreamProvider<LiveConnectionState>((ref) {
+  final client = ref.watch(liveEventsProvider);
+  return client.states;
+});
+
+/// Ticks so "x min ago" and the online/offline badge stay honest without new data.
+final clockTickProvider = StreamProvider<DateTime>(
+  (ref) => Stream.periodic(const Duration(seconds: 20), (_) => DateTime.now()),
 );

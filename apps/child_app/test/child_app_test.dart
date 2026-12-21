@@ -4,6 +4,8 @@ import 'package:child_app/app.dart';
 import 'package:child_app/core/device_api.dart';
 import 'package:child_app/core/device_info.dart';
 import 'package:child_app/core/providers.dart';
+import 'package:child_app/core/status_signals.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,49 @@ class FakeDeviceApi implements DeviceApi {
   DeviceStatus status = DeviceStatus.pendingConfirmation;
   bool revoked = false;
   final unlinkCalls = <String>[];
+  final sent = <StatusReading>[];
+  bool statusPaused = false;
+  List<Capability> consented = const [Capability.deviceStatus];
+
+  List<CapabilityStatus> _capabilities() => [
+    for (final c in consented)
+      CapabilityStatus(
+        c,
+        c != Capability.deviceStatus
+            ? CapabilityState.unsupported
+            : statusPaused
+            ? CapabilityState.pausedByChild
+            : CapabilityState.available,
+      ),
+  ];
+
+  DeviceLiveStatus _live() => DeviceLiveStatus(
+    deviceId: 'd-1',
+    online: !statusPaused,
+    capabilities: _capabilities(),
+    heartbeatInterval: const Duration(seconds: 60),
+  );
+
+  @override
+  Future<DeviceLiveStatus> sendStatus(String deviceId, String credential, StatusReading reading) async {
+    if (statusPaused) {
+      throw const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'paused');
+    }
+    sent.add(reading);
+    return _live();
+  }
+
+  @override
+  Future<DeviceLiveStatus> setSharing(
+    String deviceId,
+    String credential,
+    Capability capability, {
+    required bool paused,
+  }) async {
+    statusPaused = paused;
+    return _live();
+  }
+
   Map<String, Object?>? redeemedWith;
 
   @override
@@ -62,6 +107,7 @@ class FakeDeviceApi implements DeviceApi {
       platform: 'ANDROID',
       deviceName: "Sam's phone",
       status: status,
+      capabilities: _capabilities(),
     );
   }
 
@@ -72,6 +118,12 @@ class FakeDeviceApi implements DeviceApi {
   }
 }
 
+class FakeStatusSignals implements StatusSignals {
+  @override
+  Future<StatusReading> read() async =>
+      const StatusReading(batteryPercent: 81, charging: true, networkType: NetworkType.wifi);
+}
+
 class FakeDeviceInfo implements DeviceInfoSource {
   @override
   Future<DeviceDescription> describe() async => const DeviceDescription(model: 'Google Pixel 9', appVersion: '0.1.0');
@@ -79,7 +131,12 @@ class FakeDeviceInfo implements DeviceInfoSource {
 
 const _sessionKey = 'child.pairedDevice';
 
-Future<InMemoryKeyValueStore> pumpChild(WidgetTester tester, FakeDeviceApi api, {bool paired = false}) async {
+Future<InMemoryKeyValueStore> pumpChild(
+  WidgetTester tester,
+  FakeDeviceApi api, {
+  bool paired = false,
+  bool settle = true,
+}) async {
   tester.view.physicalSize = const Size(1236, 2745);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -99,11 +156,18 @@ Future<InMemoryKeyValueStore> pumpChild(WidgetTester tester, FakeDeviceApi api, 
         keyValueStoreProvider.overrideWithValue(store),
         deviceApiProvider.overrideWithValue(api),
         deviceInfoProvider.overrideWithValue(FakeDeviceInfo()),
+        statusSignalsProvider.overrideWithValue(FakeStatusSignals()),
       ],
       child: const ChildApp(),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
   return store;
 }
 
@@ -141,7 +205,74 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text('Linked'), findsOneWidget);
-    expect(find.textContaining('Nothing. No camera, microphone, screen or location'), findsOneWidget);
+    expect(find.text('No camera, microphone, screen or location is in use.'), findsOneWidget);
+    expect(api.sent, hasLength(1), reason: 'status starts once the parent confirmed');
+  });
+
+  testWidgets('a pending phone sends nothing', (tester) async {
+    final api = FakeDeviceApi();
+    await pumpChild(tester, api, paired: true, settle: false); // the waiting spinner never settles
+    await tester.pump(const Duration(minutes: 2));
+    expect(api.sent, isEmpty);
+    expect(find.text('Starts once your parent confirms this phone.'), findsOneWidget);
+  });
+
+  testWidgets('a linked phone shows exactly what it sent, about once a minute', (tester) async {
+    final api = FakeDeviceApi()..status = DeviceStatus.active;
+    await pumpChild(tester, api, paired: true);
+    expect(api.sent, hasLength(1));
+    expect(find.text('Sent just now: 81% charging · Wi-Fi'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(api.sent, hasLength(2));
+  });
+
+  testWidgets('the child can pause and resume status sharing', (tester) async {
+    final api = FakeDeviceApi()..status = DeviceStatus.active;
+    await pumpChild(tester, api, paired: true);
+    expect(api.sent, hasLength(1));
+
+    await tester.tap(find.byKey(const Key('home.shareStatus')));
+    await tester.pumpAndSettle();
+    expect(api.statusPaused, isTrue);
+    expect(find.textContaining('Paused. Your parent sees that you paused it'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 3));
+    expect(api.sent, hasLength(1), reason: 'nothing is sent while paused');
+
+    await tester.tap(find.byKey(const Key('home.shareStatus')));
+    await tester.pumpAndSettle();
+    expect(api.statusPaused, isFalse);
+    expect(api.sent, hasLength(2));
+  });
+
+  testWidgets('leaving the app stops sending', (tester) async {
+    final api = FakeDeviceApi()..status = DeviceStatus.active;
+    await pumpChild(tester, api, paired: true);
+    expect(api.sent, hasLength(1));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 3));
+    expect(api.sent, hasLength(1));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+    expect(api.sent, hasLength(2));
+  });
+
+  test('network type prefers the connection that carries traffic', () {
+    expect(networkTypeOf([ConnectivityResult.mobile, ConnectivityResult.wifi]), NetworkType.wifi);
+    expect(networkTypeOf([ConnectivityResult.mobile]), NetworkType.cellular);
+    expect(networkTypeOf([ConnectivityResult.none]), NetworkType.none);
+    expect(networkTypeOf([]), NetworkType.none);
+    expect(networkTypeOf([ConnectivityResult.vpn]), NetworkType.other);
   });
 
   testWidgets('invalid code shows an error and pairs nothing', (tester) async {

@@ -19,7 +19,8 @@ public enum ErrorCode {
     MFA_CODE_INVALID(HttpStatus.UNAUTHORIZED),
     MFA_ALREADY_ENABLED(HttpStatus.CONFLICT),
     MFA_NOT_ENABLED(HttpStatus.CONFLICT),
-    MFA_SETUP_NOT_STARTED(HttpStatus.CONFLICT);
+    MFA_SETUP_NOT_STARTED(HttpStatus.CONFLICT),
+    CAPABILITY_NOT_SHARED(HttpStatus.CONFLICT);
 
     private final HttpStatus status;
 

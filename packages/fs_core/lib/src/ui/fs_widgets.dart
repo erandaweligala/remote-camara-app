@@ -127,6 +127,7 @@ class CapabilityStateChip extends StatelessWidget {
       CapabilityState.permissionRequired => FsColors.warning,
       CapabilityState.unsupported => FsColors.muted,
       CapabilityState.offline => FsColors.danger,
+      CapabilityState.pausedByChild => FsColors.warning,
     };
     return FsStatusPill(label: state.label, color: color);
   }

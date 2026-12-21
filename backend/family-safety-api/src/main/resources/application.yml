@@ -93,6 +93,16 @@ familysafety:
     email-verification-send-per-hour: 5
     mfa-verify-per-minute: 10
     step-up-per-minute: 10
+    device-report-per-minute: 12
+  realtime:
+    channel: fs:family-events
+    auth-timeout: PT10S
+    max-subscriptions: 10
+  presence:
+    heartbeat-interval: PT60S
+    offline-after: PT3M
+    sweep-interval: PT30S
+    telemetry-retention: P30D
 
 ---
 spring:

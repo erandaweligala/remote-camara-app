@@ -1,5 +1,6 @@
 package com.example.familysafety.pairing;
 
+import com.example.familysafety.device.Capability;
 import com.example.familysafety.audit.AuditEvent.ActorType;
 import com.example.familysafety.audit.AuditEventType;
 import com.example.familysafety.audit.AuditService;
@@ -110,7 +111,8 @@ public class PairingService {
         PairingRequest request = requests.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new ApiException(ErrorCode.PAIRING_TOKEN_INVALID, INVALID));
         IssuedDevice issued = devices.registerPendingDevice(request.getFamilyId(), request.getChildProfileId(),
-                request.getId(), req.platform(), req.deviceName().trim(), req.deviceModel(), req.appVersion());
+                request.getId(), req.platform(), req.deviceName().trim(), req.deviceModel(), req.appVersion(),
+                request.getRequestedCapabilities());
         audit.record(ActorType.DEVICE, issued.device().getId(), request.getFamilyId(), issued.device().getId(),
                 AuditEventType.DEVICE_PAIRING_REDEEMED,
                 Map.of("pairingRequestId", request.getId().toString(), "platform", req.platform().name()));

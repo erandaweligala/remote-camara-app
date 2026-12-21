@@ -1,5 +1,6 @@
 package com.example.familysafety.pairing;
 
+import com.example.familysafety.device.Capability;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
