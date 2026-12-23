@@ -226,4 +226,54 @@ void main() {
       expect(s.dayOf(DateTime(2026, 12, 22)), isNull, reason: 'missing days are unknown, not zero');
     });
   });
+
+  group('rules', () {
+    // 2026-12-21 is a Monday.
+    const overnight = DowntimeWindow(dayOfWeek: 1, start: 21 * 60, end: 7 * 60);
+    const evening = DowntimeWindow(dayOfWeek: 3, start: 20 * 60, end: 21 * 60);
+
+    test('windows contain local times, including past midnight', () {
+      expect(overnight.contains(DateTime(2026, 12, 21, 20, 59)), isFalse);
+      expect(overnight.contains(DateTime(2026, 12, 21, 21, 0)), isTrue);
+      expect(overnight.contains(DateTime(2026, 12, 22, 6, 59)), isTrue, reason: 'Tuesday morning');
+      expect(overnight.contains(DateTime(2026, 12, 22, 7, 0)), isFalse);
+      expect(overnight.contains(DateTime(2026, 12, 21, 6, 0)), isFalse, reason: "Monday morning is Sunday's night");
+      expect(evening.contains(DateTime(2026, 12, 23, 20, 30)), isTrue);
+      expect(evening.contains(DateTime(2026, 12, 23, 21, 0)), isFalse);
+      const sunday = DowntimeWindow(dayOfWeek: 7, start: 22 * 60, end: 6 * 60);
+      expect(sunday.contains(DateTime(2026, 12, 21, 5, 0)), isTrue, reason: 'wraps to Monday');
+    });
+
+    test('end of the current window', () {
+      expect(overnight.endAfter(DateTime(2026, 12, 21, 22, 0)), DateTime(2026, 12, 22, 7, 0));
+      expect(overnight.endAfter(DateTime(2026, 12, 22, 1, 0)), DateTime(2026, 12, 22, 7, 0));
+      expect(evening.endAfter(DateTime(2026, 12, 23, 20, 10)), DateTime(2026, 12, 23, 21, 0));
+    });
+
+    test('parse and round-trip', () {
+      final r = DeviceRules.fromJson({
+        'deviceId': 'd-1',
+        'timezone': 'Asia/Colombo',
+        'screenTime': {'enabled': true, 'dailyLimitMinutes': 90},
+        'downtime': {
+          'enabled': true,
+          'windows': [
+            {'dayOfWeek': 1, 'start': '21:00:00', 'end': '07:00:00'},
+          ],
+        },
+        'version': '1-2',
+      });
+      expect(r.activeLimitMinutes, 90);
+      expect(r.windows.single, overnight);
+      expect(r.windows.single.label, 'Mon 21:00 – 07:00 (next day)');
+      expect(r.downtimeAt(DateTime(2026, 12, 21, 23)), overnight);
+      expect(DeviceRules.fromJson(r.toJson()).windows.single, overnight);
+      final none = DeviceRules.fromJson({
+        'deviceId': 'd-1',
+        'downtime': {'enabled': false, 'windows': []},
+      });
+      expect(none.hasAnyRule, isFalse);
+      expect(none.downtimeAt(DateTime(2026, 12, 21, 23)), isNull);
+    });
+  });
 }

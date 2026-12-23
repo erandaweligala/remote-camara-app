@@ -12,7 +12,7 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 | 4a | Heartbeat, battery/network telemetry, online/offline presence, child pause/resume, WebSocket `/ws` live updates, parent dashboard | 2 | **Done** |
 | 4b | Opt-in background status check-ins (WorkManager, visible notification), parent alerts via FCM push (off until a Firebase project is configured) | 2 | **Done** |
 | 5a | Kotlin `UsageStatsManager` plugin, Usage Access flow, daily per-app usage upload, parent usage chart | 3 | **Done** |
-| 5b | Daily limits, downtime schedules, rule sync to the child app, threshold alerts | 3 | Next |
+| 5b | Daily limits, downtime schedules, rule sync to the child app, threshold alerts | 3 | **Done** |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
 | 7 | Remote-session state machine + signalling, MediaProjection, WebRTC/TURN (behind capability flag) | 5 | |
 | 8 | Hardening: security review, load tests, store compliance, runbooks | 6 | |
@@ -135,6 +135,25 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - Daily summaries are kept **90 days** (`familysafety.usage.retention`), see open question 11.
 - App names come from the phone (`app_label`, an addition to the spec's table); they are cleaned and length-limited.
 
+## Assumptions made in milestone 5b
+
+- **Rules are reminders, not locks** (spec §10.5). A personal phone without device-owner / Family Link management
+  cannot have other apps blocked by an ordinary app, so the parent app, the child app and the reminders all say
+  "Family Safety can't lock apps". Nothing is presented as enforced.
+- **Daily limit**: 15 min – 24 h, counted from the reported app usage (M5a). The child sees the limit, the time
+  left and a progress bar; without app usage the child sees the limit only, and there are no alerts.
+- **Downtime**: windows per day of week in the phone's local time; an end before the start runs into the next
+  morning. The parent editor adds the same times to several days at once.
+- **Sync**: the phone reads rules when the app opens, every 15 min while open, and with each background check-in;
+  the last copy is cached for offline use. A change can take up to ~15 min to reach a closed phone.
+- **Reminders on the phone** are ordinary notifications ("almost up" 10 min before, "limit reached", "downtime
+  until …"), each at most once per day / window, shown from background check-ins, so only when the child turned
+  those on. They can arrive up to ~15 min late.
+- **Parent alert**: one push per device and local day when today's reported total reaches the limit
+  (`SCREEN_TIME_LIMIT_REACHED`), from the usage upload.
+- **The child can turn reminders off** (pauses `SCREEN_TIME_RULES`). The parent sees this, and no limit alerts are
+  sent while off. Rules stay visible to the child.
+
 ## Deviations / additions to the spec
 
 - Pairing flow is **preview → redeem → parent confirm** to satisfy §5.2 steps 5–7:
@@ -149,6 +168,8 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - Added `PUT /devices/{id}/background-reporting`, `devices.background_reporting`, `GET /me/push`,
   `PUT /me/push-tokens`, `POST /me/push-tokens/unregister` and the `push_tokens` table (M4b). Status responses
   add `live`, `backgroundReporting` and `backgroundIntervalSeconds`.
+- Added `GET /devices/{id}/rules`, `PUT /devices/{id}/rules/screen-time`, `PUT /devices/{id}/rules/downtime`
+  (replaces all windows), `screen_time_alerts` table, `timezone` columns kept on both rule tables (M5b).
 - Added `POST /devices/{id}/usage/daily` (several days per call), `PUT /devices/{id}/usage-access`,
   `GET /devices/{id}/usage?from&to`, `app_usage_daily.app_label`, `devices.usage_access_granted` and
   `devices.timezone` (M5a).
@@ -176,3 +197,5 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
     notification, more battery) wanted for specific cases?
 16. **New (M5a):** Should parents see package names as well as app names, and should some apps (e.g. phone,
     messages) be excluded from usage reports by default?
+17. **New (M5b):** Should a child be able to ask for more time from the phone (a request the parent approves), and
+    should there be per-app limits? Both are possible as reminders only.

@@ -41,6 +41,13 @@ abstract interface class ParentApi {
   /// Daily app usage; the server defaults to the device's last 7 local days.
   Future<UsageSummary> getUsage(String deviceId);
 
+  Future<DeviceRules> getRules(String deviceId);
+
+  Future<DeviceRules> setScreenTime(String deviceId, {required bool enabled, required int dailyLimitMinutes});
+
+  /// Replaces all downtime windows.
+  Future<DeviceRules> setDowntime(String deviceId, {required bool enabled, required List<DowntimeWindow> windows});
+
   Future<PushStatus> pushStatus();
   Future<void> registerPushToken(String token, {String platform = 'ANDROID'});
   Future<void> unregisterPushToken(String token);
@@ -172,4 +179,33 @@ class HttpParentApi implements ParentApi {
   @override
   Future<UsageSummary> getUsage(String deviceId) async =>
       UsageSummary.fromJson(await _get<Map<String, dynamic>>('/devices/$deviceId/usage'));
+
+  @override
+  Future<DeviceRules> getRules(String deviceId) async =>
+      DeviceRules.fromJson(await _get<Map<String, dynamic>>('/devices/$deviceId/rules'));
+
+  @override
+  Future<DeviceRules> setScreenTime(String deviceId, {required bool enabled, required int dailyLimitMinutes}) =>
+      guardApi(
+        () async => DeviceRules.fromJson(
+          (await _dio.put<Map<String, dynamic>>(
+            '/devices/$deviceId/rules/screen-time',
+            data: {'enabled': enabled, 'dailyLimitMinutes': dailyLimitMinutes},
+          )).data!,
+        ),
+      );
+
+  @override
+  Future<DeviceRules> setDowntime(String deviceId, {required bool enabled, required List<DowntimeWindow> windows}) =>
+      guardApi(
+        () async => DeviceRules.fromJson(
+          (await _dio.put<Map<String, dynamic>>(
+            '/devices/$deviceId/rules/downtime',
+            data: {
+              'enabled': enabled,
+              'windows': [for (final w in windows) w.toJson()],
+            },
+          )).data!,
+        ),
+      );
 }

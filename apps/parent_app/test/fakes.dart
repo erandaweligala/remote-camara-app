@@ -127,6 +127,45 @@ class FakeParentApi implements ParentApi {
   @override
   Future<void> logout(String refreshToken) async {}
 
+  final rules = <String, DeviceRules>{};
+  final ruleWrites = <String>[];
+
+  @override
+  Future<DeviceRules> getRules(String deviceId) async =>
+      rules[deviceId] ?? DeviceRules(deviceId: deviceId, version: '0-0');
+
+  @override
+  Future<DeviceRules> setScreenTime(String deviceId, {required bool enabled, required int dailyLimitMinutes}) async {
+    ruleWrites.add('screen-time');
+    final r = await getRules(deviceId);
+    return rules[deviceId] = DeviceRules(
+      deviceId: deviceId,
+      paused: r.paused,
+      screenTime: ScreenTimeLimit(enabled: enabled, dailyLimitMinutes: dailyLimitMinutes),
+      downtimeEnabled: r.downtimeEnabled,
+      windows: r.windows,
+      version: '${ruleWrites.length}',
+    );
+  }
+
+  @override
+  Future<DeviceRules> setDowntime(
+    String deviceId, {
+    required bool enabled,
+    required List<DowntimeWindow> windows,
+  }) async {
+    ruleWrites.add('downtime');
+    final r = await getRules(deviceId);
+    return rules[deviceId] = DeviceRules(
+      deviceId: deviceId,
+      paused: r.paused,
+      screenTime: r.screenTime,
+      downtimeEnabled: enabled,
+      windows: windows,
+      version: '${ruleWrites.length}',
+    );
+  }
+
   final usage = <String, UsageSummary>{};
   int usageReads = 0;
 

@@ -40,6 +40,7 @@ class _LiveUpdatesState extends ConsumerState<LiveUpdates> {
           if (e.deviceId != null) {
             ref.invalidate(deviceProvider(e.deviceId!));
             ref.invalidate(usageProvider(e.deviceId!));
+            ref.invalidate(rulesProvider(e.deviceId!));
           }
         }),
       )
@@ -60,6 +61,7 @@ class _LiveUpdatesState extends ConsumerState<LiveUpdates> {
     ref.invalidate(familyDevicesProvider(widget.familyId));
     ref.invalidate(deviceProvider);
     ref.invalidate(usageProvider);
+    ref.invalidate(rulesProvider);
   }
 
   @override

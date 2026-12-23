@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
 import 'device_status_view.dart';
+import 'rules_card.dart';
 import 'usage_card.dart';
 
 class DeviceDetailsScreen extends ConsumerWidget {
@@ -104,7 +105,17 @@ class DeviceDetailsScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 16),
                       if (d.stateOf(Capability.appUsage) != null) ...[
-                        UsageCard(deviceId: d.id, state: d.stateOf(Capability.appUsage)!),
+                        UsageCard(
+                          deviceId: d.id,
+                          state: d.stateOf(Capability.appUsage)!,
+                          limitMinutes: d.stateOf(Capability.screenTimeRules) == null
+                              ? null
+                              : ref.watch(rulesProvider(d.id)).value?.activeLimitMinutes,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      if (d.stateOf(Capability.screenTimeRules) != null) ...[
+                        RulesCard(deviceId: d.id, state: d.stateOf(Capability.screenTimeRules)!),
                         const SizedBox(height: 16),
                       ],
                     ],

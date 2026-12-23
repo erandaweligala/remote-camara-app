@@ -17,6 +17,7 @@ import com.example.familysafety.device.DeviceStatusAssembler;
 import com.example.familysafety.family.FamilyAccess;
 import com.example.familysafety.realtime.FamilyEvent;
 import com.example.familysafety.realtime.FamilyEvents;
+import com.example.familysafety.rules.RulesService;
 import com.example.familysafety.usage.UsageDtos.AppUsageInput;
 import com.example.familysafety.usage.UsageDtos.AppUsageView;
 import com.example.familysafety.usage.UsageDtos.UsageDayInput;
@@ -59,11 +60,13 @@ public class UsageService {
     private final RateLimiter rateLimiter;
     private final RateLimitProperties limits;
     private final UsageProperties properties;
+    private final RulesService rules;
     private final Clock clock;
 
     public UsageService(DeviceRepository devices, AppUsageDailyRepository usage, FamilyAccess access,
                         FamilyEvents events, AuditService audit, RateLimiter rateLimiter, RateLimitProperties limits,
-                        UsageProperties properties, Clock clock) {
+                        UsageProperties properties, RulesService rules, Clock clock) {
+        this.rules = rules;
         this.devices = devices;
         this.usage = usage;
         this.access = access;
@@ -117,6 +120,12 @@ public class UsageService {
         recordAccess(device, true); // reading usage at all means Android granted Usage Access
         events.publish(FamilyEvent.Type.USAGE_SUMMARY_UPDATED, device.getFamilyId(), deviceId,
                 Map.of("dates", dates));
+        LocalDate localToday = LocalDate.ofInstant(clock.instant(), zone);
+        req.days().stream()
+                .filter(d -> d.date().equals(localToday))
+                .findFirst()
+                .ifPresent(d -> rules.checkLimit(device, localToday,
+                        d.apps().stream().mapToLong(AppUsageInput::foregroundSeconds).sum()));
     }
 
     /** The phone reports whether the child has granted Usage Access in Android settings. */

@@ -11,6 +11,7 @@ export 'src/models/family.dart';
 export 'src/models/live_event.dart';
 export 'src/models/usage.dart';
 export 'src/models/pairing.dart';
+export 'src/models/rules.dart';
 export 'src/models/tokens.dart';
 export 'src/storage/key_value_store.dart';
 export 'src/ui/fs_theme.dart';

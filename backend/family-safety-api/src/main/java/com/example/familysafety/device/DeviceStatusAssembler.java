@@ -63,6 +63,9 @@ public class DeviceStatusAssembler {
         if (d.isPaused(c)) {
             return CapabilityState.PAUSED_BY_CHILD;
         }
+        if (c == Capability.SCREEN_TIME_RULES) {
+            return CapabilityState.AVAILABLE; // shown and reminded on the phone; nothing to grant
+        }
         if (c == Capability.APP_USAGE) {
             // Daily summaries do not depend on the phone being online right now.
             return d.isUsageAccessGranted() ? CapabilityState.AVAILABLE : CapabilityState.PERMISSION_REQUIRED;

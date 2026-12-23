@@ -69,7 +69,9 @@ class BackgroundReporting extends AsyncNotifier<bool> {
             ref.invalidate(selfDeviceProvider);
           }
         } else {
-          await ref.read(statusNoticeProvider).show(familyName: session.familyName, appUsage: session.capabilities.contains(Capability.appUsage));
+          await ref
+              .read(statusNoticeProvider)
+              .show(familyName: session.familyName, appUsage: session.capabilities.contains(Capability.appUsage));
         }
       } else if (device.backgroundReporting) {
         await api.setBackgroundReporting(session.deviceId, session.credential, enabled: false);

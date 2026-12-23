@@ -52,6 +52,11 @@ cd apps/child_app  && flutter run --dart-define=API_BASE_URL=http://10.0.2.2:808
 - The child app's background job is an Android WorkManager periodic task (`family_safety.status_check_in`,
   network required). Android may defer it under Doze or battery saver; that is expected.
 
+## Screen-time rules (M5b)
+
+- No settings. Limit alerts use the push setup from M4b and need app usage to be shared.
+- Reminder notifications on the phone come from background check-ins (channel "Screen-time reminders").
+
 ## App usage (M5a)
 
 - Settings: `familysafety.usage.retention` (P90D), `upload-days` (7), `max-range-days` (31),

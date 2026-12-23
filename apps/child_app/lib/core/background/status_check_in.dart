@@ -1,10 +1,13 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:fs_core/fs_core.dart';
 import 'package:workmanager/workmanager.dart' as wm;
 
 import '../child_session.dart';
 import '../device_api.dart';
+import '../rules/rule_reminders.dart';
+import '../rules/rules_sync.dart';
 import '../status_signals.dart';
 import '../usage/usage_source.dart';
 import '../usage/usage_sync.dart';
@@ -24,6 +27,7 @@ Future<CheckInOutcome> runStatusCheckIn({
   required StatusNotice notice,
   required BackgroundScheduler scheduler,
   UsageSource? usage,
+  RuleNotifier? reminders,
 }) async {
   final flag = BackgroundFlag(store);
   Future<CheckInOutcome> stop({bool tellServer = false, PairedDevice? session}) async {
@@ -51,16 +55,40 @@ Future<CheckInOutcome> runStatusCheckIn({
 
   try {
     await api.sendStatus(session.deviceId, session.credential, await signals.read());
+    int? todaySeconds;
     if (sharesUsage) {
       // Independent of status: a pause or missing Usage Access only skips usage.
-      await syncUsage(session: session, api: api, source: usage, store: store);
+      final sync = await syncUsage(session: session, api: api, source: usage, store: store);
+      if (sync.outcome == UsageSyncOutcome.sent) {
+        todaySeconds = sync.today.fold<int>(0, (sum, a) => sum + a.foregroundSeconds);
+      }
     }
+    if (reminders != null) await _remind(session, api, store, reminders, todaySeconds);
     return CheckInOutcome.sent;
   } on ApiException catch (e) {
     if (e.isUnauthorized || e.statusCode == 409 || e.statusCode == 404) return stop();
     return CheckInOutcome.failed;
   } on Object {
     return CheckInOutcome.failed;
+  }
+}
+
+/// Screen-time reminders as notifications; never blocks the check-in.
+Future<void> _remind(
+  PairedDevice session,
+  DeviceApi api,
+  KeyValueStore store,
+  RuleNotifier notifier,
+  int? today,
+) async {
+  try {
+    final rules = (await fetchRules(session: session, api: api, store: store)).rules;
+    if (rules == null) return;
+    for (final r in await dueReminders(rules: rules, now: clock.now(), store: store, todaySeconds: today)) {
+      await notifier.remind(r);
+    }
+  } on Object {
+    // Reminders are best effort; the next check-in tries again.
   }
 }
 
@@ -76,6 +104,7 @@ void backgroundDispatcher() {
       notice: LocalStatusNotice(),
       scheduler: WorkmanagerScheduler(),
       usage: const PlatformUsageSource(),
+      reminders: LocalRuleNotifier(),
     );
     return true; // the periodic schedule is the retry; avoid extra back-to-back attempts
   });

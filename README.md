@@ -13,7 +13,10 @@ infra/docker                      Local Postgres, Redis, Mailpit
 docs/                             Plan, API, architecture, security, runbook
 ```
 
-Status: **milestone 5a** — with the child's Usage Access (granted in Android settings), the child app sends daily
+Status: **milestone 5b** — parents set a daily limit and downtime; the child's phone shows them and sends
+reminder notifications (nothing is locked: an ordinary app can't), and the parent gets one alert a day when the
+limit is reached. The child can turn reminders off, and the parent sees that.
+Earlier, **milestone 5a** — with the child's Usage Access (granted in Android settings), the child app sends daily
 per-app totals and the parent sees a 7-day chart and app list; the child sees exactly what is sent and can pause it.
 Earlier, **milestone 4b** — the child can opt in to background status check-ins (about every 15 minutes, always
 with a visible notification on the phone; the parent sees "Checking in", not "Online"), and parents can turn on

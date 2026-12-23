@@ -45,6 +45,9 @@ Errors are RFC 9457 problem documents with a stable `code` field (and `fields` f
 | PUT | `/devices/{deviceId}/background-reporting` | that device only | `{enabled}`; 409 `CAPABILITY_NOT_SHARED` when status sharing is off/paused |
 | POST | `/devices/{deviceId}/usage/daily` | that device, confirmed | `{timezone, days: [{date, apps: [{packageName, label, foregroundSeconds}]}]}` → 204; 1–7 days, each within the last 7 local days, replaces that day; 409 when app usage is not shared or paused; 30/h |
 | PUT | `/devices/{deviceId}/usage-access` | that device only | `{granted}` → 204; Android Usage Access state |
+| GET | `/devices/{deviceId}/rules` | parent or that device | `{deviceId, timezone, paused, screenTime?: {enabled, dailyLimitMinutes, updatedAt}, downtime: {enabled, windows: [{dayOfWeek 1–7, start "HH:mm", end}], updatedAt}, version}`; 409 when not paired with screen-time rules |
+| PUT | `/devices/{deviceId}/rules/screen-time` | parent | `{enabled, dailyLimitMinutes 15–1440}` → rules |
+| PUT | `/devices/{deviceId}/rules/downtime` | parent | `{enabled, windows (≤ 28)}` → rules; replaces all windows; `end` before `start` runs past midnight |
 | GET | `/devices/{deviceId}/usage?from&to` | parent or that device | `{state, timezone, from, to, lastUploadedAt, days: [{date, totalSeconds, apps}]}`; default last 7 local days, ≤ 31 days; days without a report are omitted |
 | GET | `/me/push` | parent | `{available, registeredInstallations}` |
 | PUT | `/me/push-tokens` | parent | `{token, platform: ANDROID\|IOS}` → 204; idempotent; rate-limited |
@@ -79,7 +82,8 @@ Event types: `DEVICE_ONLINE`, `DEVICE_OFFLINE` (`payload.lastSeenAt`), `BATTERY_
 (`batteryPercent`, `charging`, `networkType`, `recordedAt`), `DEVICE_STATUS_CHANGED` (`reason`: `PAIRED`,
 `CONFIRMED`, `UNLINKED` (`initiatedBy`: `PARENT` or `DEVICE`), `SHARING_PAUSED`, `SHARING_RESUMED`,
 `BACKGROUND_REPORTING_ON`, `BACKGROUND_REPORTING_OFF`, `USAGE_ACCESS_GRANTED`, `USAGE_ACCESS_REVOKED`),
-`USAGE_SUMMARY_UPDATED` (`payload.dates`). `DEVICE_OFFLINE` also carries `backgroundReporting`. Clients drop duplicate `eventId`s, re-read state
+`USAGE_SUMMARY_UPDATED` (`payload.dates`), `RULES_UPDATED` (`payload.rule`), `SCREEN_TIME_LIMIT_REACHED`
+(`payload.date`, `dailyLimitMinutes`, `usedSeconds`; also a push, once per device and local day). `DEVICE_OFFLINE` also carries `backgroundReporting`. Clients drop duplicate `eventId`s, re-read state
 after every (re)connect, and reconnect with exponential backoff (1 s … 30 s, with jitter). Close codes: 4401
 unauthenticated or token expired, 4400 malformed message.
 

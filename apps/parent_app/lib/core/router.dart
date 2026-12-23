@@ -8,6 +8,7 @@ import '../features/auth/login_screen.dart';
 import '../features/auth/mfa_login_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/devices/device_details_screen.dart';
+import '../features/devices/rules_editor_screen.dart';
 import '../features/home/home_shell.dart';
 import '../features/pairing/pair_device_screen.dart';
 import '../features/security/mfa_setup_screen.dart';
@@ -56,6 +57,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/devices/:id',
         builder: (_, state) => DeviceDetailsScreen(deviceId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/devices/:id/rules',
+        builder: (_, state) => RulesEditorScreen(deviceId: state.pathParameters['id']!),
       ),
     ],
   );

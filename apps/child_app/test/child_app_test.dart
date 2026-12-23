@@ -35,6 +35,21 @@ class FakeDeviceApi implements DeviceApi {
   final usageUploads = <({String timezone, Map<DateTime, List<AppUsage>> days})>[];
   final usageAccessReports = <bool>[];
   ApiException? sendError;
+  bool rulesPaused = false;
+  DeviceRules? rules;
+  bool rulesOffline = false;
+  int rulesReads = 0;
+
+  @override
+  Future<DeviceRules> getRules(String deviceId, String credential) async {
+    rulesReads++;
+    if (!consented.contains(Capability.screenTimeRules)) {
+      throw const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'not paired with rules');
+    }
+    if (rulesOffline) throw const ApiException(statusCode: 0, code: 'NETWORK', message: 'offline');
+    final r = rules ?? DeviceRules(deviceId: deviceId, version: '0-0');
+    return DeviceRules.fromJson({...r.toJson(), 'paused': rulesPaused});
+  }
 
   List<CapabilityStatus> _capabilities() => [
     for (final c in consented)
@@ -46,6 +61,7 @@ class FakeDeviceApi implements DeviceApi {
               : usageAccessOnServer == true
               ? CapabilityState.available
               : CapabilityState.permissionRequired,
+        Capability.screenTimeRules => rulesPaused ? CapabilityState.pausedByChild : CapabilityState.available,
         _ => CapabilityState.unsupported,
       }),
   ];
@@ -77,6 +93,10 @@ class FakeDeviceApi implements DeviceApi {
   }) async {
     if (capability == Capability.appUsage) {
       usagePaused = paused;
+      return _live();
+    }
+    if (capability == Capability.screenTimeRules) {
+      rulesPaused = paused;
       return _live();
     }
     statusPaused = paused;

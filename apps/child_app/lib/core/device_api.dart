@@ -37,6 +37,9 @@ abstract interface class DeviceApi {
   /// Whether the child has granted Android Usage Access.
   Future<void> reportUsageAccess(String deviceId, String credential, {required bool granted});
 
+  /// Daily limit and downtime set by a parent. 409 when the phone was not paired with screen-time rules.
+  Future<DeviceRules> getRules(String deviceId, String credential);
+
   /// The child pauses or resumes sharing a capability.
   Future<DeviceLiveStatus> setSharing(
     String deviceId,
@@ -134,6 +137,13 @@ class HttpDeviceApi implements DeviceApi {
           for (final e in days.entries) {'date': isoDate(e.key), 'apps': e.value.map((a) => a.toJson()).toList()},
         ],
       },
+    ),
+  );
+
+  @override
+  Future<DeviceRules> getRules(String deviceId, String credential) => guardApi(
+    () async => DeviceRules.fromJson(
+      (await _dio.get<Map<String, dynamic>>('/devices/$deviceId/rules', options: _auth(credential))).data!,
     ),
   );
 

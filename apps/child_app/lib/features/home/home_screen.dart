@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fs_core/fs_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,7 +9,9 @@ import '../../core/child_session.dart';
 import '../../core/providers.dart';
 import '../../core/background/background_reporting.dart';
 import '../../core/status_reporter.dart';
+import '../../core/rules/rules_controller.dart';
 import '../../core/usage/usage_reporter.dart';
+import 'screen_time_card.dart';
 
 /// Child home: link status, what is (and is not) being shared, and the unlink control.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -77,6 +80,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         usage.stop();
       }
     });
+  }
+
+  /// Rules are shown while the app is open on a confirmed phone that was paired with screen-time rules.
+  void _syncRules(PairedDevice? session, Device? device) {
+    final shouldRun =
+        _foreground &&
+        session != null &&
+        session.capabilities.contains(Capability.screenTimeRules) &&
+        device?.status == DeviceStatus.active;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final rules = ref.read(rulesControllerProvider.notifier);
+      if (shouldRun) {
+        rules.start();
+      } else {
+        rules.stop();
+      }
+    });
+  }
+
+  Future<void> _setReminders(bool on) async {
+    try {
+      await ref.read(rulesControllerProvider.notifier).setReminders(on: on);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _setUsageSharing(bool share) async {
@@ -180,6 +209,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final reporter = ref.watch(statusReporterProvider);
     final usage = ref.watch(usageReporterProvider);
     _syncUsage(session, device.value);
+    final rules = ref.watch(rulesControllerProvider);
+    _syncRules(session, device.value);
     if (session == null) return const Scaffold(body: FsLoadingView());
 
     final status = device.value?.status;
@@ -241,6 +272,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       onOpenSettings: () => ref.read(usageReporterProvider.notifier).openSettings(),
                     ),
                   ],
+                  if (session.capabilities.contains(Capability.screenTimeRules)) ...[
+                    const SizedBox(height: 16),
+                    ScreenTimeCard(
+                      device: device.value,
+                      rules: rules,
+                      usage: usage,
+                      sharesUsage: session.capabilities.contains(Capability.appUsage),
+                      background: background,
+                      now: clock.now(),
+                      onRemindersChanged: _setReminders,
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   FsCard(
                     title: 'Privacy and control',
@@ -293,7 +336,9 @@ class _SharedCard extends StatelessWidget {
     final asked = statusState != null || session.capabilities.contains(Capability.deviceStatus);
     final active = device?.status == DeviceStatus.active;
     final paused = statusState == CapabilityState.pausedByChild;
-    final others = session.capabilities.where((c) => c != Capability.deviceStatus && c != Capability.appUsage).toList();
+    final others = session.capabilities
+        .where((c) => c != Capability.deviceStatus && c != Capability.appUsage && c != Capability.screenTimeRules)
+        .toList();
     final reading = reporter.lastReading;
 
     final String detail;

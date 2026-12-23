@@ -23,6 +23,10 @@ public record FamilyEvent(
         /** Pairing, confirmation, unlink, or the child pausing/resuming sharing. */
         DEVICE_STATUS_CHANGED,
         /** A phone uploaded daily app usage ({@code payload.dates}). */
-        USAGE_SUMMARY_UPDATED
+        USAGE_SUMMARY_UPDATED,
+        /** A guardian changed the daily limit or downtime ({@code payload.rule}). */
+        RULES_UPDATED,
+        /** Today's reported usage reached the daily limit (once per local day). */
+        SCREEN_TIME_LIMIT_REACHED
     }
 }

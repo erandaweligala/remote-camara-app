@@ -62,6 +62,7 @@ public class PushNotifier {
                     || ("UNLINKED".equals(reason) && "DEVICE".equals(e.payload().get("initiatedBy")));
             // A phone that only reports while its app is open goes quiet every time the app closes: not news.
             case DEVICE_OFFLINE -> Boolean.TRUE.equals(e.payload().get("backgroundReporting"));
+            case SCREEN_TIME_LIMIT_REACHED -> true;
             default -> false;
         };
     }
@@ -91,10 +92,26 @@ public class PushNotifier {
         if (e.type() == FamilyEvent.Type.DEVICE_OFFLINE) {
             return deviceName + " hasn't checked in for a while.";
         }
+        if (e.type() == FamilyEvent.Type.SCREEN_TIME_LIMIT_REACHED) {
+            Object limit = e.payload().get("dailyLimitMinutes");
+            return deviceName + " reached today's screen-time limit"
+                    + (limit instanceof Number n ? " of " + limitText(n.intValue()) : "") + ".";
+        }
         if ("SHARING_PAUSED".equals(reason)) {
-            return deviceName + " paused sharing its status.";
+            return "APP_USAGE".equals(e.payload().get("capability"))
+                    ? deviceName + " paused sharing app usage."
+                    : deviceName + " paused sharing its status.";
         }
         return deviceName + " was unlinked from your family on the phone.";
+    }
+
+    static String limitText(int minutes) {
+        int h = minutes / 60;
+        int m = minutes % 60;
+        if (h == 0) {
+            return m + " min";
+        }
+        return m == 0 ? h + " h" : h + " h " + m + " min";
     }
 
     private static Map<String, String> data(FamilyEvent e) {

@@ -63,7 +63,12 @@ void main() {
     final child = await api.createChild(family.id, 'Sam');
     expect((await api.getFamily(family.id)).children.single.id, child.id);
 
-    final req = await api.createPairingRequest(family.id, child.id, [Capability.deviceStatus, Capability.appUsage, Capability.location]);
+    final req = await api.createPairingRequest(family.id, child.id, [
+      Capability.deviceStatus,
+      Capability.appUsage,
+      Capability.screenTimeRules,
+      Capability.location,
+    ]);
     expect(pairingCodeFromScan(req.qrPayload), req.pairingCode);
 
     // Device side, using the same wire format as the child app.
@@ -72,7 +77,12 @@ void main() {
       (await device.post<Map<String, dynamic>>('/pairing/preview', data: {'pairingCode': req.pairingCode})).data!,
     );
     expect(preview.familyName, 'Contract Family');
-    expect(preview.requestedCapabilities, [Capability.deviceStatus, Capability.appUsage, Capability.location]);
+    expect(preview.requestedCapabilities, [
+      Capability.deviceStatus,
+      Capability.appUsage,
+      Capability.screenTimeRules,
+      Capability.location,
+    ]);
 
     final redeemed = PairingRedeemed.fromJson(
       (await device.post<Map<String, dynamic>>(
@@ -172,6 +182,20 @@ void main() {
     expect(usage.state, CapabilityState.available);
     expect(usage.days.single.totalSeconds, 1800);
     expect(usage.days.single.apps.single.label, 'Video');
+
+    // Screen-time rules: set by the parent, read by the phone.
+    await api.setScreenTime(redeemed.deviceId, enabled: true, dailyLimitMinutes: 90);
+    await api.setDowntime(
+      redeemed.deviceId,
+      enabled: true,
+      windows: const [DowntimeWindow(dayOfWeek: 1, start: 21 * 60, end: 7 * 60)],
+    );
+    final phoneRules = DeviceRules.fromJson(
+      (await device.get<Map<String, dynamic>>('/devices/${redeemed.deviceId}/rules', options: deviceAuth)).data!,
+    );
+    expect(phoneRules.activeLimitMinutes, 90);
+    expect(phoneRules.windows.single.label, 'Mon 21:00 – 07:00 (next day)');
+    expect(phoneRules.paused, isFalse);
 
     // Alerts: the server says whether push is available; registering is idempotent and reversible.
     expect((await api.pushStatus()).registeredInstallations, 0);

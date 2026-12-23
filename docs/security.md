@@ -46,6 +46,9 @@
   readings. The FCM service-account key is read from a file path (`FCM_CREDENTIALS_FILE`) and never committed;
   Firebase client settings come from build-time dart-defines, not from files in the repository.
 
+- Screen-time rules (M5b): only guardians of the family change them (the phone may only read its own, 404 for
+  others, 403 for writes); every change is audited (`RULES_UPDATED`); inputs are bounded; nothing is enforced on
+  the phone and the child can turn reminders off, which the parent sees.
 - App usage (M5a): readable only with Android Usage Access, which the child grants in system settings; only daily
   per-app totals are uploaded (no raw events, no in-app content); only the confirmed device can write, only for a
   consented and unpaused capability; inputs are bounded (7 days, 500 apps/day, ≤ 86 400 s per app, package-name

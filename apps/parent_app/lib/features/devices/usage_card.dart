@@ -7,9 +7,12 @@ import '../../core/providers.dart';
 /// Daily app usage reported by the child's phone: a 7-day chart and the apps for the selected day.
 /// Honest about missing permission, pauses and days with no report.
 class UsageCard extends ConsumerStatefulWidget {
-  const UsageCard({super.key, required this.deviceId, required this.state});
+  const UsageCard({super.key, required this.deviceId, required this.state, this.limitMinutes});
 
   final String deviceId;
+
+  /// Daily limit set by the parent, drawn on the chart.
+  final int? limitMinutes;
 
   /// APP_USAGE state from the device record.
   final CapabilityState state;
@@ -69,7 +72,17 @@ class _UsageCardState extends ConsumerState<UsageCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.limitMinutes case final limit?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Daily limit ${durationText(limit * 60)}; days over it are marked.',
+              key: const Key('usage.limit'),
+              style: _muted,
+            ),
+          ),
         _WeekChart(
+          limitSeconds: widget.limitMinutes == null ? null : widget.limitMinutes! * 60,
           summary: s,
           selected: selected,
           onSelect: (d) => setState(() {
@@ -130,7 +143,9 @@ class _UsageCardState extends ConsumerState<UsageCard> {
 
 /// One bar per day; days without a report are drawn as an outline, not as zero.
 class _WeekChart extends StatelessWidget {
-  const _WeekChart({required this.summary, required this.selected, required this.onSelect});
+  const _WeekChart({required this.summary, required this.selected, required this.onSelect, this.limitSeconds});
+
+  final int? limitSeconds;
 
   final UsageSummary summary;
   final DateTime selected;
@@ -155,6 +170,7 @@ class _WeekChart extends StatelessWidget {
                 seconds: summary.dayOf(date)?.totalSeconds,
                 max: max,
                 selected: date == selected,
+                over: limitSeconds != null && (summary.dayOf(date)?.totalSeconds ?? 0) >= limitSeconds!,
                 onTap: () => onSelect(date),
               ),
             ),
@@ -172,7 +188,10 @@ class _Bar extends StatelessWidget {
     required this.max,
     required this.selected,
     required this.onTap,
+    this.over = false,
   });
+
+  final bool over;
 
   final DateTime date;
   final int? seconds;
@@ -185,11 +204,12 @@ class _Bar extends StatelessWidget {
     const letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     final known = seconds != null;
     final fraction = !known || max == 0 ? 0.0 : seconds! / max;
-    final color = selected ? FsColors.blue : FsColors.blue.withValues(alpha: 0.45);
+    final base = over ? FsColors.warning : FsColors.blue;
+    final color = selected ? base : base.withValues(alpha: 0.45);
     return Semantics(
       button: true,
       selected: selected,
-      label: '${isoDate(date)}: ${known ? durationText(seconds!) : 'no report'}',
+      label: '${isoDate(date)}: ${known ? durationText(seconds!) : 'no report'}${over ? ', over the limit' : ''}',
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
