@@ -1,0 +1,24 @@
+name: fs_usage_stats
+description: "Android UsageStatsManager bridge for Family Safety: Usage Access check, settings shortcut, per-app daily totals."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.3
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.example.familysafety.fs_usage_stats
+        pluginClass: FsUsageStatsPlugin

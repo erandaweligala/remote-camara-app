@@ -27,7 +27,7 @@ class BackgroundReporting extends AsyncNotifier<bool> {
         .setBackgroundReporting(session.deviceId, session.credential, enabled: true);
     await _flag.set(on: true);
     await ref.read(backgroundSchedulerProvider).schedule(status.backgroundInterval);
-    await notice.show(familyName: session.familyName);
+    await notice.show(familyName: session.familyName, appUsage: session.capabilities.contains(Capability.appUsage));
     state = const AsyncData(true);
     ref.invalidate(selfDeviceProvider);
     return EnableResult.enabled;
@@ -69,7 +69,7 @@ class BackgroundReporting extends AsyncNotifier<bool> {
             ref.invalidate(selfDeviceProvider);
           }
         } else {
-          await ref.read(statusNoticeProvider).show(familyName: session.familyName);
+          await ref.read(statusNoticeProvider).show(familyName: session.familyName, appUsage: session.capabilities.contains(Capability.appUsage));
         }
       } else if (device.backgroundReporting) {
         await api.setBackgroundReporting(session.deviceId, session.credential, enabled: false);

@@ -21,6 +21,8 @@ public record FamilyEvent(
         DEVICE_OFFLINE,
         BATTERY_UPDATED,
         /** Pairing, confirmation, unlink, or the child pausing/resuming sharing. */
-        DEVICE_STATUS_CHANGED
+        DEVICE_STATUS_CHANGED,
+        /** A phone uploaded daily app usage ({@code payload.dates}). */
+        USAGE_SUMMARY_UPDATED
     }
 }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
 import 'device_status_view.dart';
+import 'usage_card.dart';
 
 class DeviceDetailsScreen extends ConsumerWidget {
   const DeviceDetailsScreen({super.key, required this.deviceId});
@@ -102,6 +103,10 @@ class DeviceDetailsScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      if (d.stateOf(Capability.appUsage) != null) ...[
+                        UsageCard(deviceId: d.id, state: d.stateOf(Capability.appUsage)!),
+                        const SizedBox(height: 16),
+                      ],
                     ],
                     FsCard(
                       title: 'Device',

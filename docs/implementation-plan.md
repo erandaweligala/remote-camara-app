@@ -11,7 +11,8 @@ Source spec: *Parental Control & Remote Monitoring App — Implementation Specif
 | 3 | Email verification, MFA (TOTP) + step-up for sensitive actions, `/auth/mfa/verify` | 1 / §12 | **Done** |
 | 4a | Heartbeat, battery/network telemetry, online/offline presence, child pause/resume, WebSocket `/ws` live updates, parent dashboard | 2 | **Done** |
 | 4b | Opt-in background status check-ins (WorkManager, visible notification), parent alerts via FCM push (off until a Firebase project is configured) | 2 | **Done** |
-| 5 | Kotlin `UsageStatsManager` module, daily usage upload, screen-time rules, downtime schedules | 3 | |
+| 5a | Kotlin `UsageStatsManager` plugin, Usage Access flow, daily per-app usage upload, parent usage chart | 3 | **Done** |
+| 5b | Daily limits, downtime schedules, rule sync to the child app, threshold alerts | 3 | Next |
 | 6 | Permission-based location, retention job, geofences + alerts | 4 | |
 | 7 | Remote-session state machine + signalling, MediaProjection, WebRTC/TURN (behind capability flag) | 5 | |
 | 8 | Hardening: security review, load tests, store compliance, runbooks | 6 | |
@@ -111,6 +112,29 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - `workmanager` 0.10 still applies the Kotlin Gradle plugin; Flutter warns that a future release will require
   plugins to use built-in Kotlin. Watch for a workmanager update.
 
+## Assumptions made in milestone 5a
+
+- **Usage Access is granted only by the child in Android settings.** The child app explains what is collected
+  (a daily total per app; nothing inside apps: no messages, photos or websites) and opens the system *Usage
+  access* screen; it never bypasses it. Until access is granted the parent sees "Waiting for your child to allow
+  Usage access" and nothing is read. If the child later turns access off, the phone reports it and the parent sees
+  *Permission required* again.
+- **Only daily per-app totals leave the phone** (spec §10.1). The Kotlin plugin `packages/fs_usage_stats` reads
+  `UsageStatsManager` events for the period plus a 6 h look-back, aggregates foreground time per app locally
+  (`UsageAggregator`, unit tested) and drops the home screen and apps without a launcher entry. Raw events are
+  never sent.
+- Each upload carries **yesterday and today** as whole local days in the phone's IANA time zone; a day replaces
+  what was stored, so totals converge as the day goes on. Days up to 7 days back are accepted. Days with no
+  upload are shown as "no report", never as zero.
+- Uploads happen while the child app is open (at once, then every 15 min) and with background check-ins when the
+  child turned those on (the notification then says "Battery, network and daily app usage").
+- **The child can pause app usage** separately from device status. While paused the parent sees the pause and no
+  usage data (stored days stay until retention).
+- Totals are labelled "as Android reports it": they can differ slightly from Digital Wellbeing, and some
+  manufacturers report fewer events.
+- Daily summaries are kept **90 days** (`familysafety.usage.retention`), see open question 11.
+- App names come from the phone (`app_label`, an addition to the spec's table); they are cleaned and length-limited.
+
 ## Deviations / additions to the spec
 
 - Pairing flow is **preview → redeem → parent confirm** to satisfy §5.2 steps 5–7:
@@ -125,6 +149,9 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 - Added `PUT /devices/{id}/background-reporting`, `devices.background_reporting`, `GET /me/push`,
   `PUT /me/push-tokens`, `POST /me/push-tokens/unregister` and the `push_tokens` table (M4b). Status responses
   add `live`, `backgroundReporting` and `backgroundIntervalSeconds`.
+- Added `POST /devices/{id}/usage/daily` (several days per call), `PUT /devices/{id}/usage-access`,
+  `GET /devices/{id}/usage?from&to`, `app_usage_daily.app_label`, `devices.usage_access_granted` and
+  `devices.timezone` (M5a).
 - Only Phase 1 tables are migrated; telemetry/usage/location/session tables arrive with their milestones.
 
 ## Open questions (spec §18, still unresolved)
@@ -140,10 +167,12 @@ Camera/microphone and iOS parity are separate workstreams after their own feasib
 9. Is screen sharing required in the first public release?
 10. **New (M3):** Should MFA be mandatory for parents, at least before enabling location or screen sharing?
 11. **New (M4):** How long may status history be kept, and should a parent see a history graph or only the
-    latest reading?
+    latest reading? (Usage summaries currently 90 days.)
 12. **New (M4):** Which Firebase project / account hosts FCM? Alerts currently cover sharing paused, unlinked
     from the phone and background check-ins stopping; should low battery or others be added?
 13. **New:** Should pending (redeemed but unconfirmed) devices expire automatically, and after how long?
 14. **New:** Should a parent be able to remove a child profile, and what happens to its devices and data?
 15. **New (M4b):** Is a ~15-minute background check-in acceptable, or is a foreground service (permanent
     notification, more battery) wanted for specific cases?
+16. **New (M5a):** Should parents see package names as well as app names, and should some apps (e.g. phone,
+    messages) be excluded from usage reports by default?

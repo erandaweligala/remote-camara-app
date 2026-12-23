@@ -332,6 +332,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  fs_usage_stats:
+    dependency: "direct main"
+    description:
+      path: "../../packages/fs_usage_stats"
+      relative: true
+    source: path
+    version: "0.1.0"
   go_router:
     dependency: "direct main"
     description:

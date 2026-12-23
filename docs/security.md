@@ -46,6 +46,11 @@
   readings. The FCM service-account key is read from a file path (`FCM_CREDENTIALS_FILE`) and never committed;
   Firebase client settings come from build-time dart-defines, not from files in the repository.
 
+- App usage (M5a): readable only with Android Usage Access, which the child grants in system settings; only daily
+  per-app totals are uploaded (no raw events, no in-app content); only the confirmed device can write, only for a
+  consented and unpaused capability; inputs are bounded (7 days, 500 apps/day, ≤ 86 400 s per app, package-name
+  pattern, cleaned labels) and rate-limited; guardians of the family read it (404 for others); 90-day retention.
+
 ## Not yet implemented (tracked in the plan)
 
 New-parent-access alerts, credential rotation, pending-device expiry, `DATA_ENCRYPTION_KEY` rotation (values are

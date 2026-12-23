@@ -12,5 +12,6 @@ public record RateLimitProperties(
         int mfaVerifyPerMinute,
         int stepUpPerMinute,
         int deviceReportPerMinute,
-        int pushTokenPerHour) {
+        int pushTokenPerHour,
+        int usageUploadPerHour) {
 }

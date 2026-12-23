@@ -6,6 +6,8 @@ import 'package:workmanager/workmanager.dart' as wm;
 import '../child_session.dart';
 import '../device_api.dart';
 import '../status_signals.dart';
+import '../usage/usage_source.dart';
+import '../usage/usage_sync.dart';
 import 'background_flag.dart';
 import 'background_scheduler.dart';
 import 'status_notice.dart';
@@ -21,6 +23,7 @@ Future<CheckInOutcome> runStatusCheckIn({
   required StatusSignals signals,
   required StatusNotice notice,
   required BackgroundScheduler scheduler,
+  UsageSource? usage,
 }) async {
   final flag = BackgroundFlag(store);
   Future<CheckInOutcome> stop({bool tellServer = false, PairedDevice? session}) async {
@@ -42,10 +45,16 @@ Future<CheckInOutcome> runStatusCheckIn({
   final session = PairedDevice.fromJson(jsonDecode(raw) as Map<String, dynamic>);
 
   if (!await notice.isAllowed()) return stop(tellServer: true, session: session);
-  await notice.show(familyName: session.familyName); // re-shown each run in case it was swiped away
+  final sharesUsage = usage != null && session.capabilities.contains(Capability.appUsage);
+  // Re-shown each run in case it was swiped away.
+  await notice.show(familyName: session.familyName, appUsage: sharesUsage);
 
   try {
     await api.sendStatus(session.deviceId, session.credential, await signals.read());
+    if (sharesUsage) {
+      // Independent of status: a pause or missing Usage Access only skips usage.
+      await syncUsage(session: session, api: api, source: usage, store: store);
+    }
     return CheckInOutcome.sent;
   } on ApiException catch (e) {
     if (e.isUnauthorized || e.statusCode == 409 || e.statusCode == 404) return stop();
@@ -66,6 +75,7 @@ void backgroundDispatcher() {
       signals: PlatformStatusSignals(),
       notice: LocalStatusNotice(),
       scheduler: WorkmanagerScheduler(),
+      usage: const PlatformUsageSource(),
     );
     return true; // the periodic schedule is the retry; avoid extra back-to-back attempts
   });

@@ -140,7 +140,20 @@ public abstract class IntegrationTest {
     /** Family + child + redeemed and parent-confirmed device. */
     protected PairedDevice pairConfirmedDevice(Parent p, UUID familyId) throws Exception {
         UUID child = createChild(p, familyId);
-        JsonNode redeemed = redeem(createPairingCode(p, familyId, child));
+        return confirm(p, redeem(createPairingCode(p, familyId, child)));
+    }
+
+    /** Same, with the capabilities the parent asks for (and the child agrees to). */
+    protected PairedDevice pairConfirmedDevice(Parent p, UUID familyId, java.util.List<String> capabilities)
+            throws Exception {
+        UUID child = createChild(p, familyId);
+        String code = call(post("/api/v1/families/" + familyId + "/pairing-requests"), p.accessToken(),
+                Map.of("childProfileId", child.toString(), "capabilities", capabilities), 201)
+                .get("pairingCode").asText();
+        return confirm(p, redeem(code));
+    }
+
+    private PairedDevice confirm(Parent p, JsonNode redeemed) throws Exception {
         UUID deviceId = UUID.fromString(redeemed.get("deviceId").asText());
         call(post("/api/v1/devices/" + deviceId + "/confirm"), p.accessToken(), null, 200);
         return new PairedDevice(deviceId, redeemed.get("deviceCredential").asText());

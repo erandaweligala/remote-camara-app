@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [packages/fs_core, apps/parent_app, apps/child_app]
+        project: [packages/fs_core, packages/fs_usage_stats, apps/parent_app, apps/child_app]
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -30,7 +30,7 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-  # Compiles the Android apps, so native plugin setup (battery, connectivity, camera scanner) is checked on every
+  # Compiles the Android apps, so native plugin setup (battery, connectivity, camera scanner, usage stats) is checked on every
   # change even where no Android SDK is available locally.
   android-build:
     runs-on: ubuntu-latest
@@ -55,3 +55,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build apk --debug
+      # Unit tests of the Kotlin usage aggregation (child app only).
+      - if: matrix.project == 'apps/child_app'
+        working-directory: apps/child_app/android
+        run: ./gradlew :fs_usage_stats:testDebugUnitTest

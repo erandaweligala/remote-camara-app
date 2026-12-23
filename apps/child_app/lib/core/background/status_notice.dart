@@ -9,7 +9,8 @@ abstract interface class StatusNotice {
   /// Shows Android's own permission dialog where needed (Android 13+). Never bypassed.
   Future<bool> requestPermission();
 
-  Future<void> show({required String familyName});
+  /// [appUsage]: the check-in also sends daily app-usage totals, so the notice says so.
+  Future<void> show({required String familyName, bool appUsage = false});
 
   Future<void> hide();
 }
@@ -59,12 +60,14 @@ class LocalStatusNotice implements StatusNotice {
   }
 
   @override
-  Future<void> show({required String familyName}) async {
+  Future<void> show({required String familyName, bool appUsage = false}) async {
     await _init();
     await _plugin.show(
       id: _id,
       title: 'Sharing device status with $familyName',
-      body: 'Battery and network, about every 15 minutes. Open Family Safety to turn this off.',
+      body:
+          '${appUsage ? 'Battery, network and daily app usage' : 'Battery and network'}, about every 15 minutes. '
+          'Open Family Safety to turn this off.',
       notificationDetails: const NotificationDetails(android: _channel),
     );
   }

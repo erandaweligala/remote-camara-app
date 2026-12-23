@@ -19,6 +19,8 @@ public final class AuditEventType {
     public static final String DEVICE_SHARING_RESUMED = "DEVICE_SHARING_RESUMED";
     public static final String DEVICE_BACKGROUND_REPORTING_ON = "DEVICE_BACKGROUND_REPORTING_ON";
     public static final String DEVICE_BACKGROUND_REPORTING_OFF = "DEVICE_BACKGROUND_REPORTING_OFF";
+    public static final String DEVICE_USAGE_ACCESS_GRANTED = "DEVICE_USAGE_ACCESS_GRANTED";
+    public static final String DEVICE_USAGE_ACCESS_REVOKED = "DEVICE_USAGE_ACCESS_REVOKED";
 
     private AuditEventType() {
     }

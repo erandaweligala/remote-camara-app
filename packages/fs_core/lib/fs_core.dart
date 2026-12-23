@@ -9,6 +9,7 @@ export 'src/models/capability.dart';
 export 'src/models/device.dart';
 export 'src/models/family.dart';
 export 'src/models/live_event.dart';
+export 'src/models/usage.dart';
 export 'src/models/pairing.dart';
 export 'src/models/tokens.dart';
 export 'src/storage/key_value_store.dart';

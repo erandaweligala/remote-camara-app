@@ -49,6 +49,10 @@ final deviceProvider = FutureProvider.family<Device, String>(
   (ref, deviceId) => ref.watch(parentApiProvider).getDevice(deviceId),
 );
 
+final usageProvider = FutureProvider.family<UsageSummary, String>(
+  (ref, deviceId) => ref.watch(parentApiProvider).getUsage(deviceId),
+);
+
 final liveSocketConnectorProvider = Provider<LiveSocketConnector>((ref) => connectWebSocket);
 
 /// Live updates for the current family. Before each connection it makes one authenticated call, which refreshes

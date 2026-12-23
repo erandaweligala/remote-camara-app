@@ -63,7 +63,7 @@ void main() {
     final child = await api.createChild(family.id, 'Sam');
     expect((await api.getFamily(family.id)).children.single.id, child.id);
 
-    final req = await api.createPairingRequest(family.id, child.id, [Capability.deviceStatus, Capability.location]);
+    final req = await api.createPairingRequest(family.id, child.id, [Capability.deviceStatus, Capability.appUsage, Capability.location]);
     expect(pairingCodeFromScan(req.qrPayload), req.pairingCode);
 
     // Device side, using the same wire format as the child app.
@@ -72,7 +72,7 @@ void main() {
       (await device.post<Map<String, dynamic>>('/pairing/preview', data: {'pairingCode': req.pairingCode})).data!,
     );
     expect(preview.familyName, 'Contract Family');
-    expect(preview.requestedCapabilities, [Capability.deviceStatus, Capability.location]);
+    expect(preview.requestedCapabilities, [Capability.deviceStatus, Capability.appUsage, Capability.location]);
 
     final redeemed = PairingRedeemed.fromJson(
       (await device.post<Map<String, dynamic>>(
@@ -149,6 +149,29 @@ void main() {
     expect(background.backgroundReporting, isTrue);
     expect(background.backgroundInterval, const Duration(minutes: 15));
     expect((await api.getDevice(redeemed.deviceId)).backgroundReporting, isTrue);
+
+    // App usage: nothing until the phone reports Usage Access; then daily totals for whole local days.
+    expect((await api.getUsage(redeemed.deviceId)).state, CapabilityState.permissionRequired);
+    final now = DateTime.now();
+    await device.post<void>(
+      '/devices/${redeemed.deviceId}/usage/daily',
+      data: {
+        'timezone': 'UTC',
+        'days': [
+          {
+            'date': isoDate(now.toUtc()),
+            'apps': [
+              {'packageName': 'com.example.video', 'label': 'Video', 'foregroundSeconds': 1800},
+            ],
+          },
+        ],
+      },
+      options: deviceAuth,
+    );
+    final usage = await api.getUsage(redeemed.deviceId);
+    expect(usage.state, CapabilityState.available);
+    expect(usage.days.single.totalSeconds, 1800);
+    expect(usage.days.single.apps.single.label, 'Video');
 
     // Alerts: the server says whether push is available; registering is idempotent and reversible.
     expect((await api.pushStatus()).registeredInstallations, 0);

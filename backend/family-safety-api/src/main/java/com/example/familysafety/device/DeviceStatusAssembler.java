@@ -58,9 +58,14 @@ public class DeviceStatusAssembler {
         return lastSeen != null && lastSeen.isAfter(now.minus(window));
     }
 
-    private static CapabilityState state(Device d, Capability c, boolean online) {
+    /** Public for the usage module, which reports the same state alongside the data. */
+    public static CapabilityState state(Device d, Capability c, boolean online) {
         if (d.isPaused(c)) {
             return CapabilityState.PAUSED_BY_CHILD;
+        }
+        if (c == Capability.APP_USAGE) {
+            // Daily summaries do not depend on the phone being online right now.
+            return d.isUsageAccessGranted() ? CapabilityState.AVAILABLE : CapabilityState.PERMISSION_REQUIRED;
         }
         if (c != Capability.DEVICE_STATUS) {
             return CapabilityState.UNSUPPORTED; // arrives with later milestones; never shown as working

@@ -8,6 +8,7 @@ import '../../core/child_session.dart';
 import '../../core/providers.dart';
 import '../../core/background/background_reporting.dart';
 import '../../core/status_reporter.dart';
+import '../../core/usage/usage_reporter.dart';
 
 /// Child home: link status, what is (and is not) being shared, and the unlink control.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -56,6 +57,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         reporter.stop();
       }
     });
+  }
+
+  /// Usage totals are sent while the app is open, the phone is confirmed, the child agreed and has not paused.
+  void _syncUsage(PairedDevice? session, Device? device) {
+    final state = device?.stateOf(Capability.appUsage);
+    final shouldRun =
+        _foreground &&
+        session != null &&
+        session.capabilities.contains(Capability.appUsage) &&
+        device?.status == DeviceStatus.active &&
+        state != CapabilityState.pausedByChild;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final usage = ref.read(usageReporterProvider.notifier);
+      if (shouldRun) {
+        usage.start(); // also re-checks Usage Access when the child comes back from Android settings
+      } else {
+        usage.stop();
+      }
+    });
+  }
+
+  Future<void> _setUsageSharing(bool share) async {
+    try {
+      await ref.read(usageReporterProvider.notifier).setSharing(share: share);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   String? _reconciledFor;
@@ -149,6 +178,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _reconcileBackground(device.value);
     final background = ref.watch(backgroundReportingProvider).value ?? false;
     final reporter = ref.watch(statusReporterProvider);
+    final usage = ref.watch(usageReporterProvider);
+    _syncUsage(session, device.value);
     if (session == null) return const Scaffold(body: FsLoadingView());
 
     final status = device.value?.status;
@@ -201,6 +232,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onShareChanged: _setSharing,
                     onBackgroundChanged: _setBackground,
                   ),
+                  if (session.capabilities.contains(Capability.appUsage)) ...[
+                    const SizedBox(height: 16),
+                    _UsageCard(
+                      device: device.value,
+                      usage: usage,
+                      onShareChanged: _setUsageSharing,
+                      onOpenSettings: () => ref.read(usageReporterProvider.notifier).openSettings(),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   FsCard(
                     title: 'Privacy and control',
@@ -253,7 +293,7 @@ class _SharedCard extends StatelessWidget {
     final asked = statusState != null || session.capabilities.contains(Capability.deviceStatus);
     final active = device?.status == DeviceStatus.active;
     final paused = statusState == CapabilityState.pausedByChild;
-    final others = session.capabilities.where((c) => c != Capability.deviceStatus).toList();
+    final others = session.capabilities.where((c) => c != Capability.deviceStatus && c != Capability.appUsage).toList();
     final reading = reporter.lastReading;
 
     final String detail;
@@ -348,4 +388,134 @@ class _SharedCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// App usage: why Usage Access is needed, the way to Android settings, and exactly what is sent.
+class _UsageCard extends StatelessWidget {
+  const _UsageCard({
+    required this.device,
+    required this.usage,
+    required this.onShareChanged,
+    required this.onOpenSettings,
+  });
+
+  final Device? device;
+  final UsageState usage;
+  final ValueChanged<bool> onShareChanged;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = device?.status == DeviceStatus.active;
+    final paused = device?.stateOf(Capability.appUsage) == CapabilityState.pausedByChild;
+    final muted = const TextStyle(color: FsColors.muted);
+
+    final List<Widget> body;
+    if (!active) {
+      body = [Text('Starts once your parent confirms this phone.', style: muted)];
+    } else if (paused) {
+      body = [
+        Text(
+          'Paused. Your parent sees that you paused it, but not your app times.',
+          key: const Key('home.usageDetail'),
+          style: muted,
+        ),
+      ];
+    } else if (usage.access == false) {
+      body = [
+        const Text(
+          'Your parent asked to see how long you use each app each day. '
+          'Android needs you to allow "Usage access" for Family Safety first.',
+        ),
+        const SizedBox(height: 8),
+        const _Bullet('Only a daily total per app is sent.'),
+        const _Bullet('Not what you do inside apps: no messages, photos or websites.'),
+        const _Bullet('You can turn it off here or in Android settings at any time.'),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const Key('home.usageGrant'),
+          onPressed: onOpenSettings,
+          icon: const Icon(Icons.settings_outlined),
+          label: const Text('Open Usage access settings'),
+        ),
+        const SizedBox(height: 4),
+        Text('Find Family Safety Child in the list and switch it on, then come back.', style: muted),
+      ];
+    } else if (usage.access == null) {
+      body = [Text('Checking…', style: muted)];
+    } else {
+      body = [
+        Text(
+          'Today so far: ${durationText(usage.todaySeconds)}',
+          key: const Key('home.usageToday'),
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        for (final a in usage.today.take(5))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Expanded(child: Text(a.label, overflow: TextOverflow.ellipsis)),
+                Text(durationText(a.foregroundSeconds), style: muted),
+              ],
+            ),
+          ),
+        if (usage.today.length > 5) Text('and ${usage.today.length - 5} more', style: muted),
+        const SizedBox(height: 8),
+        Text(
+          usage.failed
+              ? "Couldn't send just now. Trying again."
+              : usage.lastSentAt == null
+              ? 'Sending…'
+              : 'Sent ${timeAgo(usage.lastSentAt!)}. Only these daily totals are sent, about every 15 minutes '
+                    'while this app is open.',
+          key: const Key('home.usageDetail'),
+          style: muted,
+        ),
+      ];
+    }
+
+    return FsCard(
+      title: 'App usage',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.apps, color: FsColors.blue),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('Time in each app', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              Switch(
+                key: const Key('home.shareUsage'),
+                value: !paused,
+                onChanged: !active || usage.busy ? null : onShareChanged,
+              ),
+            ],
+          ),
+          ...body,
+        ],
+      ),
+    );
+  }
+}
+
+class _Bullet extends StatelessWidget {
+  const _Bullet(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 2),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('•  '),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
 }

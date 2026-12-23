@@ -127,6 +127,17 @@ class FakeParentApi implements ParentApi {
   @override
   Future<void> logout(String refreshToken) async {}
 
+  final usage = <String, UsageSummary>{};
+  int usageReads = 0;
+
+  @override
+  Future<UsageSummary> getUsage(String deviceId) async {
+    usageReads++;
+    final u = usage[deviceId];
+    if (u == null) throw const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'Not shared');
+    return u;
+  }
+
   bool pushAvailable = true;
   final pushTokens = <String>{};
 

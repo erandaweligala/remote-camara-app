@@ -188,4 +188,42 @@ void main() {
       expect(const ApiConfig(baseUrl: 'http://10.0.2.2:8080').liveEventsUri.toString(), 'ws://10.0.2.2:8080/ws');
     });
   });
+
+  group('usage', () {
+    test('duration text', () {
+      expect(durationText(30), 'under 1 min');
+      expect(durationText(45 * 60), '45 min');
+      expect(durationText(3600), '1 h');
+      expect(durationText(3600 + 5 * 60), '1 h 5 min');
+    });
+
+    test('dates are local calendar days', () {
+      expect(isoDate(DateTime(2026, 3, 7, 23, 59)), '2026-03-07');
+      expect(parseIsoDate('2026-03-07'), DateTime(2026, 3, 7));
+    });
+
+    test('summary parses days and lists every date in range', () {
+      final s = UsageSummary.fromJson({
+        'deviceId': 'd-1',
+        'state': 'AVAILABLE',
+        'timezone': 'Asia/Colombo',
+        'from': '2026-12-17',
+        'to': '2026-12-23',
+        'lastUploadedAt': '2026-12-23T10:00:00Z',
+        'days': [
+          {
+            'date': '2026-12-23',
+            'totalSeconds': 600,
+            'apps': [
+              {'packageName': 'c', 'label': 'Chat', 'foregroundSeconds': 600},
+            ],
+          },
+        ],
+      });
+      expect(s.state, CapabilityState.available);
+      expect(s.dates, hasLength(7));
+      expect(s.dayOf(DateTime(2026, 12, 23))!.apps.single.label, 'Chat');
+      expect(s.dayOf(DateTime(2026, 12, 22)), isNull, reason: 'missing days are unknown, not zero');
+    });
+  });
 }

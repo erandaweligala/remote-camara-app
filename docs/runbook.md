@@ -52,6 +52,14 @@ cd apps/child_app  && flutter run --dart-define=API_BASE_URL=http://10.0.2.2:808
 - The child app's background job is an Android WorkManager periodic task (`family_safety.status_check_in`,
   network required). Android may defer it under Doze or battery saver; that is expected.
 
+## App usage (M5a)
+
+- Settings: `familysafety.usage.retention` (P90D), `upload-days` (7), `max-range-days` (31),
+  `familysafety.rate-limit.usage-upload-per-hour` (30). Retention runs every 6 h.
+- Kotlin plugin tests: `cd apps/child_app/android && ./gradlew :fs_usage_stats:testDebugUnitTest`.
+- On a phone: *Settings → Apps → Special app access → Usage access → Family Safety Child* (the name of this
+  screen varies by manufacturer; the app opens it directly).
+
 ## Tests
 
 `mvn verify` runs unit tests (`*Test`) and integration tests (`*IT`). Integration tests need PostgreSQL

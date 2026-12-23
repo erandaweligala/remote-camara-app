@@ -26,6 +26,17 @@ abstract interface class DeviceApi {
   /// The child allows or stops reporting while the app is closed.
   Future<DeviceLiveStatus> setBackgroundReporting(String deviceId, String credential, {required bool enabled});
 
+  /// Daily per-app totals, keyed by local day (midnight). Each day replaces what the server holds for it.
+  Future<void> uploadUsage(
+    String deviceId,
+    String credential, {
+    required String timezone,
+    required Map<DateTime, List<AppUsage>> days,
+  });
+
+  /// Whether the child has granted Android Usage Access.
+  Future<void> reportUsageAccess(String deviceId, String credential, {required bool granted});
+
   /// The child pauses or resumes sharing a capability.
   Future<DeviceLiveStatus> setSharing(
     String deviceId,
@@ -106,6 +117,30 @@ class HttpDeviceApi implements DeviceApi {
           )).data!,
         ),
       );
+
+  @override
+  Future<void> uploadUsage(
+    String deviceId,
+    String credential, {
+    required String timezone,
+    required Map<DateTime, List<AppUsage>> days,
+  }) => guardApi(
+    () => _dio.post<void>(
+      '/devices/$deviceId/usage/daily',
+      options: _auth(credential),
+      data: {
+        'timezone': timezone,
+        'days': [
+          for (final e in days.entries) {'date': isoDate(e.key), 'apps': e.value.map((a) => a.toJson()).toList()},
+        ],
+      },
+    ),
+  );
+
+  @override
+  Future<void> reportUsageAccess(String deviceId, String credential, {required bool granted}) => guardApi(
+    () => _dio.put<void>('/devices/$deviceId/usage-access', options: _auth(credential), data: {'granted': granted}),
+  );
 
   @override
   Future<DeviceLiveStatus> setSharing(

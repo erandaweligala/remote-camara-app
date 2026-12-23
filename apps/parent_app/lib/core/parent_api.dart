@@ -38,6 +38,9 @@ abstract interface class ParentApi {
     List<Capability> capabilities,
   );
 
+  /// Daily app usage; the server defaults to the device's last 7 local days.
+  Future<UsageSummary> getUsage(String deviceId);
+
   Future<PushStatus> pushStatus();
   Future<void> registerPushToken(String token, {String platform = 'ANDROID'});
   Future<void> unregisterPushToken(String token);
@@ -165,4 +168,8 @@ class HttpParentApi implements ParentApi {
   @override
   Future<void> unregisterPushToken(String token) =>
       guardApi(() => _dio.post<void>('/me/push-tokens/unregister', data: {'token': token}));
+
+  @override
+  Future<UsageSummary> getUsage(String deviceId) async =>
+      UsageSummary.fromJson(await _get<Map<String, dynamic>>('/devices/$deviceId/usage'));
 }

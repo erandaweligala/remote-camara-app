@@ -37,7 +37,10 @@ class _LiveUpdatesState extends ConsumerState<LiveUpdates> {
       ..add(
         _client.events.listen((e) {
           ref.invalidate(familyDevicesProvider(e.familyId));
-          if (e.deviceId != null) ref.invalidate(deviceProvider(e.deviceId!));
+          if (e.deviceId != null) {
+            ref.invalidate(deviceProvider(e.deviceId!));
+            ref.invalidate(usageProvider(e.deviceId!));
+          }
         }),
       )
       ..add(_client.resyncs.listen((_) => _refreshAll()));
@@ -56,6 +59,7 @@ class _LiveUpdatesState extends ConsumerState<LiveUpdates> {
   void _refreshAll() {
     ref.invalidate(familyDevicesProvider(widget.familyId));
     ref.invalidate(deviceProvider);
+    ref.invalidate(usageProvider);
   }
 
   @override

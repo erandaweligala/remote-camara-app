@@ -81,6 +81,13 @@ public class Device {
     @Column(name = "background_reporting", nullable = false)
     private boolean backgroundReporting;
 
+    /** Null until the phone reports it; Android's Usage Access is granted by the child in system settings. */
+    @Column(name = "usage_access_granted")
+    private Boolean usageAccessGranted;
+
+    @Column(name = "timezone")
+    private String timezone;
+
     @Column(name = "battery_percent", insertable = false, updatable = false)
     private Short batteryPercent;
 
@@ -120,6 +127,19 @@ public class Device {
         }
         backgroundReporting = enabled;
         return true;
+    }
+
+    /** @return true if the reported Usage Access state changed. */
+    public boolean reportUsageAccess(boolean granted) {
+        if (Boolean.valueOf(granted).equals(usageAccessGranted)) {
+            return false;
+        }
+        usageAccessGranted = granted;
+        return true;
+    }
+
+    public void reportTimezone(String zoneId) {
+        timezone = zoneId;
     }
 
     public void reportAppVersion(String version) {
@@ -190,6 +210,8 @@ public class Device {
     public List<Capability> getPausedCapabilities() { return List.copyOf(pausedCapabilities); }
     public boolean isOnline() { return online; }
     public boolean isBackgroundReporting() { return backgroundReporting; }
+    public boolean isUsageAccessGranted() { return Boolean.TRUE.equals(usageAccessGranted); }
+    public String getTimezone() { return timezone; }
     public Short getBatteryPercent() { return batteryPercent; }
     public Boolean getCharging() { return charging; }
     public NetworkType getNetworkType() { return networkType; }

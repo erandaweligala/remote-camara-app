@@ -7,6 +7,7 @@ import 'device_info.dart';
 import 'background/background_scheduler.dart';
 import 'background/status_notice.dart';
 import 'status_signals.dart';
+import 'usage/usage_source.dart';
 
 final apiConfigProvider = Provider<ApiConfig>((ref) => ApiConfig.fromEnvironment());
 
@@ -19,6 +20,8 @@ final deviceInfoProvider = Provider<DeviceInfoSource>((ref) => PlatformDeviceInf
 final statusSignalsProvider = Provider<StatusSignals>((ref) => PlatformStatusSignals());
 
 final statusNoticeProvider = Provider<StatusNotice>((ref) => LocalStatusNotice());
+
+final usageSourceProvider = Provider<UsageSource>((ref) => const PlatformUsageSource());
 
 final backgroundSchedulerProvider = Provider<BackgroundScheduler>((ref) => WorkmanagerScheduler());
 

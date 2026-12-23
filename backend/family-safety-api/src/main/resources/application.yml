@@ -95,6 +95,11 @@ familysafety:
     step-up-per-minute: 10
     device-report-per-minute: 12
     push-token-per-hour: 30
+    usage-upload-per-hour: 30
+  usage:
+    retention: P90D
+    upload-days: 7
+    max-range-days: 31
   push:
     # Push is off unless both are set. The credentials file is a Firebase service-account JSON kept outside the
     # repository (mounted secret); see docs/runbook.md.

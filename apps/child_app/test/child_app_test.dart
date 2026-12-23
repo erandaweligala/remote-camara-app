@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:child_app/app.dart';
 import 'package:child_app/core/background/background_flag.dart';
+import 'package:child_app/core/child_session.dart';
 import 'package:child_app/core/background/background_scheduler.dart';
 import 'package:child_app/core/background/status_check_in.dart';
 import 'package:child_app/core/background/status_notice.dart';
@@ -9,6 +10,9 @@ import 'package:child_app/core/device_api.dart';
 import 'package:child_app/core/device_info.dart';
 import 'package:child_app/core/providers.dart';
 import 'package:child_app/core/status_signals.dart';
+import 'package:child_app/core/usage/usage_source.dart';
+import 'package:child_app/core/usage/usage_sync.dart';
+import 'package:fs_usage_stats/fs_usage_stats.dart' show UsageAccessMissing;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,18 +30,24 @@ class FakeDeviceApi implements DeviceApi {
   List<Capability> consented = const [Capability.deviceStatus];
   bool backgroundReporting = false;
   final backgroundCalls = <bool>[];
+  bool usagePaused = false;
+  bool? usageAccessOnServer;
+  final usageUploads = <({String timezone, Map<DateTime, List<AppUsage>> days})>[];
+  final usageAccessReports = <bool>[];
   ApiException? sendError;
 
   List<CapabilityStatus> _capabilities() => [
     for (final c in consented)
-      CapabilityStatus(
-        c,
-        c != Capability.deviceStatus
-            ? CapabilityState.unsupported
-            : statusPaused
-            ? CapabilityState.pausedByChild
-            : CapabilityState.available,
-      ),
+      CapabilityStatus(c, switch (c) {
+        Capability.deviceStatus => statusPaused ? CapabilityState.pausedByChild : CapabilityState.available,
+        Capability.appUsage =>
+          usagePaused
+              ? CapabilityState.pausedByChild
+              : usageAccessOnServer == true
+              ? CapabilityState.available
+              : CapabilityState.permissionRequired,
+        _ => CapabilityState.unsupported,
+      }),
   ];
 
   DeviceLiveStatus _live() => DeviceLiveStatus(
@@ -65,9 +75,33 @@ class FakeDeviceApi implements DeviceApi {
     Capability capability, {
     required bool paused,
   }) async {
+    if (capability == Capability.appUsage) {
+      usagePaused = paused;
+      return _live();
+    }
     statusPaused = paused;
     if (paused) backgroundReporting = false;
     return _live();
+  }
+
+  @override
+  Future<void> uploadUsage(
+    String deviceId,
+    String credential, {
+    required String timezone,
+    required Map<DateTime, List<AppUsage>> days,
+  }) async {
+    if (usagePaused || !consented.contains(Capability.appUsage)) {
+      throw const ApiException(statusCode: 409, code: 'CAPABILITY_NOT_SHARED', message: 'paused');
+    }
+    usageAccessOnServer = true;
+    usageUploads.add((timezone: timezone, days: days));
+  }
+
+  @override
+  Future<void> reportUsageAccess(String deviceId, String credential, {required bool granted}) async {
+    usageAccessReports.add(granted);
+    usageAccessOnServer = granted;
   }
 
   @override
@@ -162,10 +196,13 @@ class FakeStatusNotice implements StatusNotice {
     return allowed;
   }
 
+  bool shownWithUsage = false;
+
   @override
-  Future<void> show({required String familyName}) async {
+  Future<void> show({required String familyName, bool appUsage = false}) async {
     showing = true;
     shownFor = familyName;
+    shownWithUsage = appUsage;
   }
 
   @override
@@ -188,6 +225,32 @@ class FakeBackgroundScheduler implements BackgroundScheduler {
   }
 }
 
+class FakeUsageSource implements UsageSource {
+  bool access = false;
+  int settingsOpened = 0;
+  final periods = <(DateTime, DateTime)>[];
+  List<AppUsage> apps = const [
+    AppUsage(packageName: 'com.example.video', label: 'Video', foregroundSeconds: 2700),
+    AppUsage(packageName: 'com.example.chat', label: 'Chat', foregroundSeconds: 600),
+  ];
+
+  @override
+  Future<bool> hasAccess() async => access;
+
+  @override
+  Future<void> openSettings() async => settingsOpened++;
+
+  @override
+  Future<String> timeZone() async => 'Asia/Colombo';
+
+  @override
+  Future<List<AppUsage>> usageBetween(DateTime start, DateTime end) async {
+    if (!access) throw const UsageAccessMissing();
+    periods.add((start, end));
+    return apps;
+  }
+}
+
 class FakeDeviceInfo implements DeviceInfoSource {
   @override
   Future<DeviceDescription> describe() async => const DeviceDescription(model: 'Google Pixel 9', appVersion: '0.1.0');
@@ -203,13 +266,15 @@ Future<InMemoryKeyValueStore> pumpChild(
   FakeStatusNotice? notice,
   FakeBackgroundScheduler? scheduler,
   InMemoryKeyValueStore? store,
+  FakeUsageSource? usage,
+  List<String> capabilities = const ['DEVICE_STATUS'],
 }) async {
   tester.view.physicalSize = const Size(1236, 2745);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   store ??= InMemoryKeyValueStore();
   if (paired) {
-    store.values[_sessionKey] = _pairedJson;
+    store.values[_sessionKey] = _pairedJsonWith(capabilities);
   }
   await tester.pumpWidget(
     ProviderScope(
@@ -220,6 +285,7 @@ Future<InMemoryKeyValueStore> pumpChild(
         statusSignalsProvider.overrideWithValue(FakeStatusSignals()),
         statusNoticeProvider.overrideWithValue(notice ?? FakeStatusNotice()),
         backgroundSchedulerProvider.overrideWithValue(scheduler ?? FakeBackgroundScheduler()),
+        usageSourceProvider.overrideWithValue(usage ?? FakeUsageSource()),
       ],
       child: const ChildApp(),
     ),
@@ -233,6 +299,14 @@ Future<InMemoryKeyValueStore> pumpChild(
   }
   return store;
 }
+
+String _pairedJsonWith(List<String> capabilities) => jsonEncode({
+  'deviceId': 'd-1',
+  'credential': 'fsd_secret',
+  'familyName': 'The Pereras',
+  'childName': 'Sam',
+  'capabilities': capabilities,
+});
 
 final _pairedJson = jsonEncode({
   'deviceId': 'd-1',
@@ -556,5 +630,152 @@ void main() {
     expect(scheduler.scheduled, isFalse);
     expect(notice.showing, isFalse);
     expect(store.values, isEmpty);
+  });
+
+  group('usage sync', () {
+    PairedDevice session(List<Capability> caps) => PairedDevice(
+      deviceId: 'd-1',
+      credential: 'fsd_secret',
+      familyName: 'The Pereras',
+      childName: 'Sam',
+      capabilities: caps,
+    );
+
+    test('sends yesterday and today as whole local days, with the time zone', () async {
+      final api = FakeDeviceApi()..consented = const [Capability.deviceStatus, Capability.appUsage];
+      final source = FakeUsageSource()..access = true;
+      final store = InMemoryKeyValueStore();
+      final now = DateTime(2026, 12, 23, 15, 30);
+      final result = await withClock(
+        Clock.fixed(now),
+        () => syncUsage(session: session(const [Capability.appUsage]), api: api, source: source, store: store),
+      );
+      expect(result.outcome, UsageSyncOutcome.sent);
+      expect(result.today.first.label, 'Video');
+      expect(source.periods, [
+        (DateTime(2026, 12, 22), DateTime(2026, 12, 23)),
+        (DateTime(2026, 12, 23), DateTime(2026, 12, 24)),
+      ]);
+      final upload = api.usageUploads.single;
+      expect(upload.timezone, 'Asia/Colombo');
+      expect(upload.days.keys, [DateTime(2026, 12, 22), DateTime(2026, 12, 23)]);
+      expect(store.values[usageAccessReportedKey], 'granted');
+    });
+
+    test('without Usage Access nothing is read and the missing access is reported once', () async {
+      final api = FakeDeviceApi()..consented = const [Capability.deviceStatus, Capability.appUsage];
+      final source = FakeUsageSource();
+      final store = InMemoryKeyValueStore();
+      for (var i = 0; i < 2; i++) {
+        final r = await syncUsage(
+          session: session(const [Capability.appUsage]),
+          api: api,
+          source: source,
+          store: store,
+        );
+        expect(r.outcome, UsageSyncOutcome.noAccess);
+      }
+      expect(api.usageAccessReports, [false]);
+      expect(api.usageUploads, isEmpty);
+      expect(source.periods, isEmpty);
+    });
+
+    test('not asked at pairing means nothing is read', () async {
+      final source = FakeUsageSource()..access = true;
+      final r = await syncUsage(
+        session: session(const [Capability.deviceStatus]),
+        api: FakeDeviceApi(),
+        source: source,
+        store: InMemoryKeyValueStore(),
+      );
+      expect(r.outcome, UsageSyncOutcome.notAsked);
+      expect(source.periods, isEmpty);
+    });
+
+    test('a pause on the server is respected', () async {
+      final api = FakeDeviceApi()
+        ..consented = const [Capability.deviceStatus, Capability.appUsage]
+        ..usagePaused = true;
+      final r = await syncUsage(
+        session: session(const [Capability.appUsage]),
+        api: api,
+        source: FakeUsageSource()..access = true,
+        store: InMemoryKeyValueStore(),
+      );
+      expect(r.outcome, UsageSyncOutcome.paused);
+    });
+  });
+
+  testWidgets('child is guided to Usage Access settings, then sees exactly what is sent', (tester) async {
+    final api = FakeDeviceApi()
+      ..status = DeviceStatus.active
+      ..consented = const [Capability.deviceStatus, Capability.appUsage];
+    final usage = FakeUsageSource();
+    await pumpChild(tester, api, paired: true, usage: usage, capabilities: const ['DEVICE_STATUS', 'APP_USAGE']);
+
+    expect(find.text('Only a daily total per app is sent.'), findsOneWidget);
+    expect(find.text('Also asked for, not switched on yet:'), findsNothing, reason: 'app usage is a working feature');
+    await tester.ensureVisible(find.byKey(const Key('home.usageGrant')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home.usageGrant')));
+    await tester.pumpAndSettle();
+    expect(usage.settingsOpened, 1);
+    expect(api.usageUploads, isEmpty, reason: 'nothing is read before access is granted');
+    expect(api.usageAccessReports, [false]);
+
+    // The child allows access in Android settings and comes back.
+    usage.access = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(api.usageUploads, hasLength(1));
+    expect(find.text('Today so far: 55 min'), findsOneWidget);
+    expect(find.text('Video'), findsOneWidget);
+    expect(find.text('45 min'), findsOneWidget);
+    expect(find.textContaining('Only these daily totals are sent'), findsOneWidget);
+  });
+
+  testWidgets('child can pause app usage; nothing more is sent', (tester) async {
+    final api = FakeDeviceApi()
+      ..status = DeviceStatus.active
+      ..consented = const [Capability.deviceStatus, Capability.appUsage];
+    final usage = FakeUsageSource()..access = true;
+    await pumpChild(tester, api, paired: true, usage: usage, capabilities: const ['DEVICE_STATUS', 'APP_USAGE']);
+    expect(api.usageUploads, hasLength(1));
+
+    await tester.ensureVisible(find.byKey(const Key('home.shareUsage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home.shareUsage')));
+    await tester.pumpAndSettle();
+    expect(api.usagePaused, isTrue);
+    expect(find.textContaining('Paused. Your parent sees that you paused it'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 16));
+    await tester.pumpAndSettle();
+    expect(api.usageUploads, hasLength(1));
+    expect(api.statusPaused, isFalse, reason: 'pausing usage leaves device status alone');
+  });
+
+  test('background check-in also sends usage and the notice says so', () async {
+    final api = FakeDeviceApi()
+      ..status = DeviceStatus.active
+      ..backgroundReporting = true
+      ..consented = const [Capability.deviceStatus, Capability.appUsage];
+    final store = InMemoryKeyValueStore()..values[_sessionKey] = _pairedJsonWith(const ['DEVICE_STATUS', 'APP_USAGE']);
+    await BackgroundFlag(store).set(on: true);
+    final notice = FakeStatusNotice();
+    final outcome = await runStatusCheckIn(
+      store: store,
+      api: api,
+      signals: FakeStatusSignals(),
+      notice: notice,
+      scheduler: FakeBackgroundScheduler()..scheduledEvery = const Duration(minutes: 15),
+      usage: FakeUsageSource()..access = true,
+    );
+    expect(outcome, CheckInOutcome.sent);
+    expect(api.usageUploads, hasLength(1));
+    expect(notice.shownWithUsage, isTrue);
   });
 }
